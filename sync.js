@@ -70,6 +70,11 @@ function stopBot() {
 
 function startBot() {
   if (stopping) return;
+  if (!process.env.DISCORD_TOKEN || !process.env.DISCORD_TOKEN.trim()) {
+    console.error("[CONFIG] DISCORD_TOKEN fehlt. Trage den Bot-Token in KataBump unter Startup/Environment Variables ein und starte den Server danach neu.");
+    console.error("[CONFIG] Der Sync-Manager bleibt aktiv; der Discord-Bot wird erst mit gesetztem Token gestartet.");
+    return;
+  }
   if (!fs.existsSync(BOT_FILE)) {
     console.error("[SYNC] index.js wurde nicht gefunden. Bot wird nicht gestartet.");
     return;
