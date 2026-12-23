@@ -33,9 +33,13 @@ function makeEmbed(data) {
   if (data.footer) embed.setFooter({ text: data.footer.slice(0, 2048) });
   return embed;
 }
+function hasEmbedContent(data) {
+  return Boolean(data.title || data.description || data.image || data.thumbnail || data.footer);
+}
 function makePreview(data) {
-  const payload = { embeds: [makeEmbed(data)] };
+  const payload = {};
   if (data.plainText) payload.content = data.plainText.slice(0, 2000);
+  if (hasEmbedContent(data)) payload.embeds = [makeEmbed(data)];
   return payload;
 }
 function menuRows(id) {
@@ -124,8 +128,8 @@ client.on(Events.InteractionCreate, async interaction => {
       }
       if (action === "preview") return interaction.reply({ ...makePreview(data), ephemeral: true });
       if (action === "send") {
-        if (!data.title && !data.description && !data.image && !data.thumbnail && !data.footer) {
-          return interaction.reply({ content: "Bitte füge mindestens einen Inhalt zum Embed hinzu.", ephemeral: true });
+        if (!data.plainText && !hasEmbedContent(data)) {
+          return interaction.reply({ content: "Bitte füge zuerst einen normalen Nachrichtentext oder einen Embed-Inhalt hinzu.", ephemeral: true });
         }
         const channel = await client.channels.fetch(data.channelId);
         if (!channel?.isTextBased() || !channel.isSendable()) {
