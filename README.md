@@ -26,7 +26,7 @@ Ein Discord.js-Bot mit interaktivem **/embed**-Builder und automatischer GitHub-
 **Wichtig:** Das GitHub-Repository ist die Quelle der Wahrheit. Beim ersten Start richtet `sync.js` das Git-Repository im Projektordner ein und setzt die Dateien auf den Stand des Branches. Sichere vorher Dateien, die nicht im GitHub-Repository liegen und die du behalten möchtest.
 
 1. Lade das Repository in den Projektordner deines KataBump-Servers oder klone es dort.
-2. Stelle im KataBump-Tab **Startup** die Startdatei auf **`sync.js`**.
+2. Stelle im KataBump-Tab **Startup** den Startbefehl auf **`npm start`** (alternativ `node sync.js`). **Nicht `node index.js` verwenden**, da dadurch der GitHub-Sync-Manager umgangen wird.
 3. Setze die Node.js-Version auf 20 oder neuer.
 4. Lege die folgenden Environment Variables in KataBump an:
 
