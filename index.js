@@ -56,16 +56,20 @@ const oauthStates = new Map();
 let oauthServerStarted = false;
 
 function createVerificationOAuthUrl(guildId, roleId) {
-  const clientId = client.user?.id;
-  const redirectUri = process.env.OAUTH_REDIRECT_URI;
-  if (!clientId || !process.env.DISCORD_CLIENT_SECRET || !redirectUri) return null;
+  if (!client.user?.id || !process.env.DISCORD_CLIENT_SECRET || !process.env.OAUTH_REDIRECT_URI) return null;
+  const callback = new URL(process.env.OAUTH_REDIRECT_URI);
+  callback.pathname = `${callback.pathname.replace(/\\/$/, "")}/start`;
+  callback.search = "";
+  callback.searchParams.set("guildId", guildId);
+  callback.searchParams.set("roleId", roleId);
+  return callback.toString();
+}
 
-  const state = crypto.randomBytes(24).toString("hex");
-  oauthStates.set(state, { guildId, roleId, createdAt: Date.now() });
+function buildDiscordOAuthUrl(state) {
   const url = new URL("https://discord.com/oauth2/authorize");
-  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("client_id", client.user.id);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("redirect_uri", redirectUri);
+  url.searchParams.set("redirect_uri", process.env.OAUTH_REDIRECT_URI);
   url.searchParams.set("scope", "identify guilds.join");
   url.searchParams.set("state", state);
   url.searchParams.set("prompt", "consent");
@@ -98,6 +102,21 @@ function startOAuthServer() {
 
   const server = http.createServer(async (req, res) => {
     const requestUrl = new URL(req.url, "http://localhost");
+    const startPath = `${redirectUrl.pathname.replace(/\\/$/, "")}/start`;
+    if (req.method === "GET" && requestUrl.pathname === startPath) {
+      const guildId = requestUrl.searchParams.get("guildId");
+      const roleId = requestUrl.searchParams.get("roleId");
+      const guildConfig = guildId ? getGuildConfig(guildId).verification : null;
+      if (!guildId || !roleId || guildConfig?.roleId !== roleId || !client.guilds.cache.has(guildId)) {
+        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(oauthHtml("Ungültiger Verifizierungslink", "Die Server-Verifizierung ist nicht mehr verfügbar. Bitte nutze den aktuellen Link im Discord-Server."));
+      }
+      const state = crypto.randomBytes(24).toString("hex");
+      oauthStates.set(state, { guildId, roleId, createdAt: Date.now() });
+      res.writeHead(302, { Location: buildDiscordOAuthUrl(state) });
+      return res.end();
+    }
+
     if (requestUrl.pathname !== redirectUrl.pathname || req.method !== "GET") {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       return res.end("Nicht gefunden.");
