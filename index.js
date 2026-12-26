@@ -186,6 +186,14 @@ client.on(Events.GuildMemberRemove, async member => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
+    if (interaction.isChatInputCommand()) {
+      await sendLog(interaction.guild, logEmbed(
+        "Slash-Command verwendet",
+        `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}`,
+        0x3498DB
+      ));
+    }
+
     if (interaction.isChatInputCommand() && interaction.commandName === "setup") {
       if (!isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen das Bot-Setup öffnen.", ephemeral: true });
@@ -283,13 +291,6 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (!interaction.isChatInputCommand()) return;
-
-    // Jeden verwendeten Slash-Command protokollieren, auch wenn die Person keine Befugnis hat.
-    await sendLog(interaction.guild, logEmbed(
-      "Slash-Command verwendet",
-      `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}`,
-      0x3498DB
-    ));
 
     if (interaction.commandName === "embed") {
       if (!hasCommandAccess(interaction, "embed")) {
