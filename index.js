@@ -58,7 +58,7 @@ let oauthServerStarted = false;
 function createVerificationOAuthUrl(guildId, roleId) {
   if (!client.user?.id || !process.env.DISCORD_CLIENT_SECRET || !process.env.OAUTH_REDIRECT_URI) return null;
   const callback = new URL(process.env.OAUTH_REDIRECT_URI);
-  callback.pathname = `${callback.pathname.replace(/\\/$/, "")}/start`;
+  callback.pathname = `${callback.pathname.endsWith("/") ? callback.pathname.slice(0, -1) : callback.pathname}/start`;
   callback.search = "";
   callback.searchParams.set("guildId", guildId);
   callback.searchParams.set("roleId", roleId);
@@ -102,7 +102,7 @@ function startOAuthServer() {
 
   const server = http.createServer(async (req, res) => {
     const requestUrl = new URL(req.url, "http://localhost");
-    const startPath = `${redirectUrl.pathname.replace(/\\/$/, "")}/start`;
+    const startPath = `${redirectUrl.pathname.endsWith("/") ? redirectUrl.pathname.slice(0, -1) : redirectUrl.pathname}/start`;
     if (req.method === "GET" && requestUrl.pathname === startPath) {
       const guildId = requestUrl.searchParams.get("guildId");
       const roleId = requestUrl.searchParams.get("roleId");
