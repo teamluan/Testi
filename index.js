@@ -153,7 +153,8 @@ const commands = [
   new SlashCommandBuilder()
     .setName("dm")
     .setDescription("Sendet einer Person eine Direktnachricht")
-    .addUserOption(option => option.setName("person").setDescription("Empfänger der Direktnachricht").setRequired(true))
+    .addUserOption(option => option.setName("person").setDescription("Empfänger aus dem Server auswählen").setRequired(false))
+    .addStringOption(option => option.setName("benutzer_id").setDescription("Alternativ die Discord-Benutzer-ID eingeben").setMaxLength(20).setRequired(false))
     .addStringOption(option => option.setName("titel").setDescription("Titel des Embeds").setMaxLength(256).setRequired(false))
     .addStringOption(option => option.setName("beschreibung").setDescription("Text im Embed").setMaxLength(4000).setRequired(false))
     .addStringOption(option => option.setName("text").setDescription("Normaler Nachrichtentext").setMaxLength(2000).setRequired(false))
@@ -235,7 +236,7 @@ client.on(Events.InteractionCreate, async interaction => {
   try {
     if (interaction.isChatInputCommand()) {
       const dmRecipient = interaction.commandName === "dm"
-        ? interaction.options.getUser("person")
+        ? (interaction.options.getUser("person")?.id || interaction.options.getString("benutzer_id"))
         : null;
       await sendLog(interaction.guild, logEmbed(
         "Slash-Command verwendet",
@@ -357,7 +358,32 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
 
-      const recipient = interaction.options.getUser("person");
+      const selectedUser = interaction.options.getUser("person");
+      const userId = interaction.options.getString("benutzer_id");
+      if ((!selectedUser && !userId) || (selectedUser && userId)) {
+        return interaction.reply({
+          content: "Bitte gib entweder **person** oder **benutzer_id** an – nicht beides.",
+          ephemeral: true
+        });
+      }
+
+      if (userId && !/^\\d{17,20}$/.test(userId)) {
+        return interaction.reply({
+          content: "Die Benutzer-ID ist ungültig. Bitte kopiere die numerische Discord-ID.",
+          ephemeral: true
+        });
+      }
+
+      let recipient;
+      try {
+        recipient = selectedUser || await client.users.fetch(userId);
+      } catch {
+        return interaction.reply({
+          content: "Diese Discord-Benutzer-ID konnte nicht gefunden werden.",
+          ephemeral: true
+        });
+      }
+
       const title = interaction.options.getString("titel");
       const description = interaction.options.getString("beschreibung");
       const plainText = interaction.options.getString("text");
