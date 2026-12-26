@@ -53,6 +53,7 @@ function saveConfig() {
 // OAuth2-Verifizierung: Nutzer müssen Discord ausdrücklich die scopes identify und
 // guilds.join erlauben. Der Bot kann nur Server beitreten lassen, auf denen er selbst ist.
 const oauthStates = new Map();
+const setupRoleDrafts = new Map();
 let oauthServerStarted = false;
 
 function createVerificationOAuthUrl(guildId, roleId) {
@@ -339,6 +340,33 @@ function hasCommandAccess(interaction, commandName) {
   return memberRoleIds.some(roleId => allowedRoles.includes(roleId));
 }
 
+function roleSettingsPanel(guild, commandName, selectedRoleIds) {
+  const roleNames = selectedRoleIds.map(id => guild.roles.cache.get(id)?.name || "Unbekannte Rolle");
+  const summary = roleNames.length ? roleNames.map(name => `• ${name}`).join("\\n") : "Noch keine Rollen ausgewählt.";
+  const embed = new EmbedBuilder()
+    .setColor(0x5865F2)
+    .setTitle(`Einstellungen für /${commandName}`)
+    .setDescription(`**Aktuell ausgewählt:**\\n${summary}\\n\\nWähle unten die Rollen aus, die **/${commandName}** benutzen dürfen. Die Auswahl wird erst mit **Speichern** übernommen.\\nServer-Administratoren behalten immer Zugriff.`);
+  const menu = new RoleSelectMenuBuilder()
+    .setCustomId(`setup:role_draft:${commandName}`)
+    .setPlaceholder("Erlaubte Rollen auswählen")
+    .setMinValues(0)
+    .setMaxValues(25);
+  if (selectedRoleIds.length) menu.setDefaultRoles(...selectedRoleIds);
+  return {
+    embeds: [embed],
+    components: [
+      new ActionRowBuilder().addComponents(menu),
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`setup:role_save:${commandName}`).setLabel("Speichern").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`setup:role_reset:${commandName}`).setLabel("Zurücksetzen").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Zurück").setStyle(ButtonStyle.Secondary)
+      )
+    ],
+    ephemeral: true
+  };
+}
+
 function setupPanel() {
   const embed = new EmbedBuilder()
     .setColor(0x5865F2)
@@ -606,11 +634,9 @@ client.on(Events.InteractionCreate, async interaction => {
           ]));
         }
         if (section === "commands") {
-          return interaction.update(setupSubmenu("Befehlsrechte", "Wähle einen Befehl aus, um die erlaubten Rollen einzustellen oder die Einschränkung zurückzusetzen.", [
-            make("setup:embed_roles", "/embed – Rollen festlegen"),
-            make("setup:reset_embed", "/embed – Rechte zurücksetzen", ButtonStyle.Secondary),
-            make("setup:dm_roles", "/dm – Rollen festlegen"),
-            make("setup:reset_dm", "/dm – Rechte zurücksetzen", ButtonStyle.Secondary)
+          return interaction.update(setupSubmenu("Befehlsrechte", "Wähle einen Befehl aus, um die erlaubten Rollen einzustellen.", [
+            make("setup:command:embed", "/embed"),
+            make("setup:command:dm", "/dm")
           ]));
         }
         if (section === "moderation") {
@@ -646,6 +672,32 @@ client.on(Events.InteractionCreate, async interaction => {
             new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück zum Hauptmenü").setStyle(ButtonStyle.Secondary)
           )]
         });
+      }
+
+      if (interaction.customId.startsWith("setup:command:")) {
+        const commandName = interaction.customId.split(":")[2];
+        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+        const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
+        const saved = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
+        setupRoleDrafts.set(key, [...saved]);
+        return interaction.update(roleSettingsPanel(interaction.guild, commandName, saved));
+      }
+      if (interaction.customId.startsWith("setup:role_save:")) {
+        const commandName = interaction.customId.split(":")[2];
+        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+        const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
+        const selected = setupRoleDrafts.get(key) || [];
+        getGuildConfig(interaction.guildId).commandRoles[commandName] = [...selected];
+        saveConfig();
+        setupRoleDrafts.delete(key);
+        return interaction.update({ content: `Gespeichert! **/${commandName}** dürfen folgende Rollen verwenden:\\n${selected.length ? selected.map(id => `• <@&${id}>`).join("\\n") : "Keine Rollen ausgewählt – der Befehl ist für alle verfügbar."}\\n\\nServer-Administratoren behalten immer Zugriff.`, embeds: [], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Zurück zu Befehlen").setStyle(ButtonStyle.Secondary))] });
+      }
+      if (interaction.customId.startsWith("setup:role_reset:")) {
+        const commandName = interaction.customId.split(":")[2];
+        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+        const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
+        setupRoleDrafts.set(key, []);
+        return interaction.update(roleSettingsPanel(interaction.guild, commandName, []));
       }
 
       if (interaction.customId === "setup:embed_roles" || interaction.customId === "setup:dm_roles") {
@@ -841,26 +893,22 @@ client.on(Events.InteractionCreate, async interaction => {
       return interaction.update({ content: `Verifizierungsrolle gespeichert: **${role.name}**. Der Bot benötigt „Rollen verwalten“ und muss in der Rollenliste über dieser Rolle stehen.`, components: [] });
     }
 
-    if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:roles:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) {
-        return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
-      }
-
+    if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:role_draft:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
       const commandName = interaction.customId.split(":")[2];
-      if (!["embed", "dm"].includes(commandName)) {
-        return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
-      }
+      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+      const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
+      setupRoleDrafts.set(key, [...interaction.values]);
+      return interaction.update(roleSettingsPanel(interaction.guild, commandName, interaction.values));
+    }
+
+    if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:roles:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
+      const commandName = interaction.customId.split(":")[2];
+      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
       getGuildConfig(interaction.guildId).commandRoles[commandName] = interaction.values;
       saveConfig();
-
-      const roleNames = interaction.values.length
-        ? interaction.values.map(id => interaction.guild.roles.cache.get(id)?.name || "Unbekannte Rolle").join(", ")
-        : "Keine Rollen ausgewählt";
-
-      return interaction.update({
-        content: `Die erlaubten Rollen für **/${commandName}** wurden gespeichert.\n**Auswahl:** ${roleNames}\n\nServer-Administratoren behalten immer Zugriff.`,
-        components: []
-      });
+      return interaction.update({ content: `Die erlaubten Rollen für **/${commandName}** wurden gespeichert.`, components: [] });
     }
 
     if (!interaction.isChatInputCommand()) return;
