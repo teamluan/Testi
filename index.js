@@ -172,6 +172,52 @@ const commands = [
     .toJSON(),
 
   new SlashCommandBuilder()
+    .setName("kick")
+    .setDescription("Entfernt ein Mitglied vom Server")
+    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+    .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
+    .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName("softkick")
+    .setDescription("Sendet dem Mitglied eine Nachricht und entfernt es vom Server")
+    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+    .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
+    .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName("ban")
+    .setDescription("Sperrt ein Mitglied vom Server")
+    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+    .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
+    .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName("timeout")
+    .setDescription("Versetzt ein Mitglied in den Timeout")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+    .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
+    .addIntegerOption(o => o.setName("minuten").setDescription("Dauer in Minuten (1–40320)").setMinValue(1).setMaxValue(40320).setRequired(true))
+    .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName("untimeout")
+    .setDescription("Hebt den Timeout eines Mitglieds auf")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+    .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
+    .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
     .setName("setup")
     .setDescription("Öffnet die Einstellungen des Bots")
     // Sichtbar in der Befehlsliste; die Berechtigung wird sicher im Handler geprüft.
@@ -365,6 +411,70 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (!interaction.isChatInputCommand()) return;
 
+    const moderationPermissions = {
+      kick: PermissionFlagsBits.KickMembers,
+      softkick: PermissionFlagsBits.KickMembers,
+      ban: PermissionFlagsBits.BanMembers,
+      timeout: PermissionFlagsBits.ModerateMembers,
+      untimeout: PermissionFlagsBits.ModerateMembers
+    };
+    if (moderationPermissions[interaction.commandName]) {
+      const commandName = interaction.commandName;
+      const requiredPermission = moderationPermissions[commandName];
+      if (!interaction.memberPermissions?.has(requiredPermission)) {
+        await logCommandResult(interaction, "VERWEIGERT", "Dem ausführenden Mitglied fehlt die erforderliche Discord-Berechtigung.", 0xE74C3C);
+        return interaction.reply({ content: "Du hast keine Berechtigung für diesen Moderationsbefehl.", ephemeral: true });
+      }
+      const targetUser = interaction.options.getUser("person");
+      const reason = interaction.options.getString("grund") || "Kein Grund angegeben";
+      if (targetUser.id === interaction.user.id || targetUser.id === client.user.id) {
+        await logCommandResult(interaction, "VERWEIGERT", "Selbstmoderation oder Moderation des Bots ist nicht erlaubt.", 0xE74C3C);
+        return interaction.reply({ content: "Du kannst dich selbst oder den Bot nicht moderieren.", ephemeral: true });
+      }
+
+      let targetMember;
+      if (commandName !== "ban") {
+        targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+        if (!targetMember) {
+          await logCommandResult(interaction, "VERWEIGERT", "Das Zielmitglied ist nicht auf dem Server.", 0xE74C3C);
+          return interaction.reply({ content: "Dieses Mitglied wurde auf dem Server nicht gefunden.", ephemeral: true });
+        }
+        if (!targetMember.moderatable && commandName !== "kick" && commandName !== "softkick") {
+          await logCommandResult(interaction, "VERWEIGERT", "Das Zielmitglied kann aufgrund der Rollen-Hierarchie nicht moderiert werden.", 0xE74C3C);
+          return interaction.reply({ content: "Dieses Mitglied steht in der Rollen-Hierarchie über dem Bot oder kann nicht moderiert werden.", ephemeral: true });
+        }
+        if ((commandName === "kick" || commandName === "softkick") && !targetMember.kickable) {
+          await logCommandResult(interaction, "VERWEIGERT", "Das Zielmitglied kann aufgrund der Rollen-Hierarchie nicht gekickt werden.", 0xE74C3C);
+          return interaction.reply({ content: "Dieses Mitglied kann der Bot nicht kicken. Prüfe die Rollen-Hierarchie.", ephemeral: true });
+        }
+      }
+
+      try {
+        if (commandName === "kick") {
+          await targetMember.kick(reason);
+        } else if (commandName === "softkick") {
+          await targetUser.send(`Du wurdest von **${interaction.guild.name}** entfernt.\n**Grund:** ${reason}`).catch(() => {});
+          await targetMember.kick(reason);
+        } else if (commandName === "ban") {
+          if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers)) {
+            throw new Error("Dem Bot fehlt die Berechtigung Mitglieder bannen.");
+          }
+          await interaction.guild.members.ban(targetUser.id, { reason });
+        } else if (commandName === "timeout") {
+          if (!targetMember.moderatable) throw new Error("Das Mitglied kann nicht in Timeout gesetzt werden (Rollen-Hierarchie).");
+          const minutes = interaction.options.getInteger("minuten", true);
+          await targetMember.timeout(minutes * 60 * 1000, reason);
+        } else if (commandName === "untimeout") {
+          if (!targetMember.moderatable) throw new Error("Der Timeout kann wegen der Rollen-Hierarchie nicht aufgehoben werden.");
+          await targetMember.timeout(null, reason);
+        }
+        await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Grund:** ${reason}${commandName === "timeout" ? `\n**Dauer:** ${interaction.options.getInteger("minuten")} Minuten` : ""}`, 0x2ECC71);
+        return interaction.reply({ content: `/${commandName} wurde für **${targetUser.tag}** erfolgreich ausgeführt.`, ephemeral: true });
+      } catch (error) {
+        await logCommandResult(interaction, "FEHLGESCHLAGEN", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Fehler:** ${error.message || "Unbekannter Fehler"}`, 0xE74C3C);
+        return interaction.reply({ content: `Der Befehl konnte nicht ausgeführt werden: ${error.message || "Unbekannter Fehler"}`, ephemeral: true });
+      }
+    }
 
     if (interaction.commandName === "dm") {
       if (!hasCommandAccess(interaction, "dm")) {
