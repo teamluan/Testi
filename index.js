@@ -599,6 +599,20 @@ client.on(Events.InteractionCreate, async interaction => {
           ));
         }
         // Alter Menüpunkt bleibt als Rückwärtskompatibilität erhalten.
+        if (section === "welcome" || section === "leave") {
+          const type = section;
+          const buttons = [
+            make("setup:welcome_leave_channel:" + type, "Kanal auswählen"),
+            make("setup:welcome_leave_text:" + type, "Nachricht bearbeiten", ButtonStyle.Secondary),
+            make("setup:welcome_leave_image:" + type, "Bild hinzufügen", ButtonStyle.Secondary),
+            make("setup:welcome_leave_remove:" + type, "Nachricht entfernen", ButtonStyle.Danger)
+          ];
+          return interaction.update(setupSubmenu(
+            type === "welcome" ? "Willkommensnachricht bearbeiten" : "Verlassensnachricht bearbeiten",
+            "Hier kannst du den Kanal festlegen, den Nachrichtentext mit [User] bearbeiten, ein Bild hinzufügen oder die Nachricht deaktivieren.",
+            buttons
+          ));
+        }
         if (section === "welcome_leave") {
           return interaction.update(setupSubmenu("Willkommen & Verlassen", "Wähle aus, ob du die Willkommens- oder Verlassensnachricht bearbeiten möchtest.", [
             new ButtonBuilder().setCustomId("setup:welcome_leave:welcome").setLabel("Willkommensnachricht").setStyle(ButtonStyle.Success),
