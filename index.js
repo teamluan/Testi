@@ -94,11 +94,11 @@ async function logCommandResult(interaction, status, message, color) {
 
 
 const DEFAULT_MODERATION_MESSAGES = {
-  kick: "Hallo {user}, du wurdest von **{server}** gekickt.\\n**Grund:** {grund}\\n\\nServer-Link: {invite}",
-  softkick: "Hallo {user}, du wurdest von **{server}** entfernt.\\n**Grund:** {grund}\\n\\nServer-Link: {invite}",
-  ban: "Hallo {user}, du wurdest von **{server}** gebannt.\\n**Grund:** {grund}",
-  timeout: "Hallo {user}, du hast auf **{server}** einen Timeout erhalten.\\n**Grund:** {grund}\\n**Dauer:** {dauer}\\n**Ende:** {ende}",
-  timeout_end: "Hallo {user}, dein Timeout auf **{server}** ist {status}.\\nDu kannst wieder normal am Server teilnehmen."
+  kick: "Hallo {user}, du wurdest von **{server}** gekickt.\n**Grund:** {grund}\n\nServer-Link: {invite}",
+  softkick: "Hallo {user}, du wurdest von **{server}** entfernt.\n**Grund:** {grund}\n\nServer-Link: {invite}",
+  ban: "Hallo {user}, du wurdest von **{server}** gebannt.\n**Grund:** {grund}",
+  timeout: "Hallo {user}, du hast auf **{server}** einen Timeout erhalten.\n**Grund:** {grund}\n**Dauer:** {dauer}\n**Ende:** {ende}",
+  timeout_end: "Hallo {user}, dein Timeout auf **{server}** ist {status}.\nDu kannst wieder normal am Server teilnehmen."
 };
 
 function moderationTemplate(guild, key) {
@@ -543,7 +543,6 @@ client.on(Events.InteractionCreate, async interaction => {
         } else if (commandName === "untimeout") {
           if (!targetMember.moderatable) throw new Error("Der Timeout kann wegen der Rollen-Hierarchie nicht aufgehoben werden.");
           await targetMember.timeout(null, reason);
-          await sendModerationDM(targetUser, interaction.guild, "timeout_end", { status: "von der Moderation aufgehoben" });
         }
         await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Grund:** ${reason}${commandName === "timeout" ? `\n**Dauer:** ${interaction.options.getInteger("minuten")} Minuten` : ""}`, 0x2ECC71);
         return interaction.reply({ content: `/${commandName} wurde für **${targetUser.tag}** erfolgreich ausgeführt.`, ephemeral: true });
