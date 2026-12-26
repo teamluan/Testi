@@ -130,9 +130,18 @@ async function sendModerationDM(user, guild, key, values = {}) {
   try {
     await user.send({ embeds: [embed] });
     return true;
-  } catch {
-    await sendLog(guild, logEmbed("DM nicht zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Vorlage:** ${key}\nDMs möglicherweise deaktiviert.`, 0xE67E22));
-    return false;
+  } catch (embedError) {
+    console.error(`Embed-DM an ${user.tag} fehlgeschlagen:`, embedError.message || embedError);
+    // Fallback: Falls Discord das Embed ablehnt, wird der Inhalt als normale DM versucht.
+    try {
+      await user.send({ content: content.slice(0, 2000) });
+      await sendLog(guild, logEmbed("DM als Text zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Hinweis:** Das Embed konnte nicht gesendet werden; die Textnachricht wurde als Ersatz verschickt.`, 0xF1C40F));
+      return true;
+    } catch (textError) {
+      console.error(`Text-DM an ${user.tag} ebenfalls fehlgeschlagen:`, textError.message || textError);
+      await sendLog(guild, logEmbed("DM nicht zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Vorlage:** ${key}\n**Discord-Fehler:** ${textError.message || "Unbekannter Fehler"}\nDMs sind möglicherweise deaktiviert oder der Bot wurde blockiert.`, 0xE67E22));
+      return false;
+    }
   }
 }
 
