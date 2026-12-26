@@ -184,7 +184,7 @@ function startOAuthServer() {
 
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(oauthHtml("Erfolgreich verifiziert", `Dein Discord-Konto wurde verbunden. Du bist dem Server „${guild.name}“ beigetreten bzw. wurdest dort bestätigt und hast die Rolle „${role.name}“ erhalten.`));
-      await sendLog(guild, logEmbed("Mitglied verifiziert", `**Discord-Konto:** ${userData.username || userData.id} (${userData.id})\n**Rolle:** ${role.name}\n**Methode:** Discord OAuth2`, 0x2ECC71));
+      await sendLog(guild, logEmbed("Mitglied verifiziert", `**Discord-Konto:** ${userData.username || userData.id} (${userData.id})\n**Rolle:** ${role.name}\n**Methode:** Discord OAuth2`, 0x2ECC71), "verification");
     } catch (error) {
       console.error("OAuth-Verifizierung fehlgeschlagen:", error.message || error);
       res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
@@ -215,9 +215,10 @@ function isServerAdmin(interaction) {
   );
 }
 
-async function sendLog(guild, embed) {
+async function sendLog(guild, embed, category = "general") {
   if (!guild) return;
-  const channelId = getGuildConfig(guild.id).logChannelId;
+  const config = getGuildConfig(guild.id);
+  const channelId = config.logChannels?.[category] || config.logChannelId;
   if (!channelId) return;
   try {
     const channel = await guild.channels.fetch(channelId);
@@ -225,7 +226,7 @@ async function sendLog(guild, embed) {
       await channel.send({ embeds: [embed] });
     }
   } catch (error) {
-    console.error("Log-Nachricht konnte nicht gesendet werden:", error.message || error);
+    console.error(`Log-Nachricht (${category}) konnte nicht gesendet werden:`, error.message || error);
   }
 }
 
@@ -242,7 +243,7 @@ async function logCommandResult(interaction, status, message, color) {
     `/${interaction.commandName} – ${status}`,
     `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Ergebnis:** ${message}`,
     color
-  ));
+  ), "commands");
 }
 
 
@@ -311,7 +312,7 @@ async function finishTimeoutNotification(guildId, userId, status) {
   const user = await client.users.fetch(userId).catch(() => null);
   if (!user) return;
   await sendModerationDM(user, guild, "timeout_end", { status });
-  await sendLog(guild, logEmbed("Timeout beendet", `**Mitglied:** ${user.tag} (${user.id})\n**Status:** ${status}`, 0x2ECC71));
+  await sendLog(guild, logEmbed("Timeout beendet", `**Mitglied:** ${user.tag} (${user.id})\n**Status:** ${status}`, 0x2ECC71), "moderation");
 }
 
 async function checkExpiredTimeouts() {
@@ -342,51 +343,33 @@ function setupPanel() {
     .setColor(0x5865F2)
     .setTitle("Bot-Setup")
     .setDescription(
-      "Hier kannst du die Einstellungen deines Servers verwalten.\n\n" +
-      "**Befehlsrechte:** Lege fest, welche Rollen einen Befehl verwenden dürfen. " +
-      "Server-Administratoren behalten immer Zugriff.\n\n" +
-      "**Log-Kanal:** Protokolliert Command-Nutzung und erkannte Kicks durch den Bot.\n\n" +
-      "**Verifizierung:** Verifizierungsrolle, Kanal und Nachricht einstellen. Mitglieder verbinden ihr Discord-Konto über OAuth2.\n\n" +
-      "**Befehle:** /embed, /dm und /setup"
+      "Wähle zuerst einen Bereich aus. Danach bekommst du eine eigene Auswahl mit den passenden Einstellungen.\n\n" +
+      "**Verifizierung:** Rolle, Kanal, Text und Veröffentlichung.\n" +
+      "**Logs:** Für Verifizierung, Commands, Moderation und Mitglieder jeweils einen eigenen Kanal.\n" +
+      "**Befehle:** Rollenrechte für /embed und /dm.\n" +
+      "**Moderation:** DM-Texte und Server-Einladungslink."
     )
-    .setFooter({ text: "Die Einstellungen werden dauerhaft gespeichert." });
-
+    .setFooter({ text: "Alle Einstellungen werden dauerhaft gespeichert." });
   const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId("setup:embed_roles")
-      .setLabel("/embed – Rollen festlegen")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("setup:reset_embed")
-      .setLabel("/embed – Rechte zurücksetzen")
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("setup:dm_roles")
-      .setLabel("/dm – Rollen festlegen")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("setup:reset_dm")
-      .setLabel("/dm – Rechte zurücksetzen")
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("setup:set_log_channel")
-      .setLabel("Log-Kanal festlegen")
-      .setStyle(ButtonStyle.Success)
+    new ButtonBuilder().setCustomId("setup:menu:verification").setLabel("Verifizierung").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId("setup:menu:logs").setLabel("Logs").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Befehle").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("setup:menu:moderation").setLabel("Moderation").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("setup:menu:server").setLabel("Server").setStyle(ButtonStyle.Secondary)
   );
-  const row2 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("setup:remove_log_channel").setLabel("Log-Kanal entfernen").setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId("setup:moderation_templates").setLabel("Moderations-DMs bearbeiten").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("setup:invite_url").setLabel("Server-Einladungslink setzen").setStyle(ButtonStyle.Secondary)
-  );
+  return { embeds: [embed], components: [row], ephemeral: true };
+}
 
-  const row3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("setup:verification_role").setLabel("Verifizierungsrolle wählen").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("setup:verification_channel").setLabel("Verifizierungskanal wählen").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("setup:verification_text").setLabel("Text bearbeiten").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId("setup:verification_publish").setLabel("Nachricht veröffentlichen").setStyle(ButtonStyle.Success)
-  );
-
-  return { embeds: [embed], components: [row, row2, row3], ephemeral: true };
+function setupSubmenu(title, description, buttons) {
+  const embed = new EmbedBuilder().setColor(0x5865F2).setTitle(title).setDescription(description);
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 5) {
+    rows.push(new ActionRowBuilder().addComponents(...buttons.slice(i, i + 5)));
+  }
+  rows.push(new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück zum Hauptmenü").setStyle(ButtonStyle.Secondary)
+  ));
+  return { embeds: [embed], components: rows, ephemeral: true };
 }
 
 const commands = [
@@ -520,7 +503,12 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
 
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
 // Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
+client.on(Events.GuildMemberAdd, async member => {
+  await sendLog(member.guild, logEmbed("Mitglied beigetreten", `**Mitglied:** ${member.user.tag} (${member.id})`, 0x2ECC71), "members");
+});
+
 client.on(Events.GuildMemberRemove, async member => {
+  await sendLog(member.guild, logEmbed("Mitglied hat den Server verlassen", `**Mitglied:** ${member.user.tag} (${member.id})`, 0xE67E22), "members");
   try {
     const logs = await member.guild.fetchAuditLogs({
       type: AuditLogEvent.MemberKick,
@@ -537,7 +525,7 @@ client.on(Events.GuildMemberRemove, async member => {
       "Mitglied durch Bot gekickt",
       `**Mitglied:** ${member.user.tag} (${member.id})\n**Ausgeführt durch:** ${entry.executor.tag}\n**Grund:** ${entry.reason || "Kein Grund angegeben"}`,
       0xE74C3C
-    ));
+    ), "moderation");
   } catch (error) {
     console.error("Kick-Audit-Log konnte nicht geprüft werden:", error.message || error);
   }
@@ -591,6 +579,73 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
       }
 
+      if (interaction.customId === "setup:back") {
+        return interaction.update(setupPanel());
+      }
+      if (interaction.customId.startsWith("setup:menu:")) {
+        const section = interaction.customId.split(":")[2];
+        const make = (id, label, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
+        if (section === "verification") {
+          return interaction.update(setupSubmenu("Verifizierung", "Wähle eine Einstellung aus. Jede Aktion öffnet die nächste Auswahl.", [
+            make("setup:verification_role", "Verifizierungsrolle wählen"),
+            make("setup:verification_channel", "Verifizierungskanal wählen"),
+            make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
+            make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
+          ]));
+        }
+        if (section === "logs") {
+          return interaction.update(setupSubmenu("Log-Einstellungen", "Wähle aus, für welche Ereignisse du einen eigenen Log-Kanal festlegen möchtest.", [
+            make("setup:logcat:verification", "Verifizierungslogs"),
+            make("setup:logcat:commands", "Command-Logs"),
+            make("setup:logcat:moderation", "Moderationslogs"),
+            make("setup:logcat:members", "Mitglieder-Logs"),
+            make("setup:logcat:general", "Allgemeiner Log-Kanal", ButtonStyle.Secondary),
+            make("setup:logcat:remove", "Log-Kanal entfernen", ButtonStyle.Danger)
+          ]));
+        }
+        if (section === "commands") {
+          return interaction.update(setupSubmenu("Befehlsrechte", "Wähle einen Befehl aus, um die erlaubten Rollen einzustellen oder die Einschränkung zurückzusetzen.", [
+            make("setup:embed_roles", "/embed – Rollen festlegen"),
+            make("setup:reset_embed", "/embed – Rechte zurücksetzen", ButtonStyle.Secondary),
+            make("setup:dm_roles", "/dm – Rollen festlegen"),
+            make("setup:reset_dm", "/dm – Rechte zurücksetzen", ButtonStyle.Secondary)
+          ]));
+        }
+        if (section === "moderation") {
+          return interaction.update(setupSubmenu("Moderation", "Wähle aus, welche Moderationseinstellung du bearbeiten möchtest.", [
+            make("setup:moderation_templates", "Moderations-DMs bearbeiten"),
+            make("setup:invite_url", "Server-Einladungslink setzen", ButtonStyle.Secondary)
+          ]));
+        }
+        if (section === "server") {
+          return interaction.update(setupSubmenu("Server-Einstellungen", "Allgemeine Einstellungen für diesen Discord-Server.", [
+            make("setup:invite_url", "Server-Einladungslink setzen")
+          ]));
+        }
+      }
+      if (interaction.customId.startsWith("setup:logcat:")) {
+        const category = interaction.customId.split(":")[2];
+        if (category === "remove") {
+          const config = getGuildConfig(interaction.guildId);
+          delete config.logChannelId;
+          delete config.logChannels;
+          saveConfig();
+          return interaction.update({ content: "Alle gespeicherten Log-Kanäle wurden entfernt.", embeds: [], components: [] });
+        }
+        const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Mitglieder-Logs", general: "Allgemeine Logs" };
+        const menu = new ChannelSelectMenuBuilder()
+          .setCustomId(`setup:log_channel_select:${category}`)
+          .setPlaceholder(`Kanal für ${names[category] || "Logs"} auswählen`)
+          .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+          .setMinValues(1).setMaxValues(1);
+        return interaction.update({
+          content: `Wähle den Textkanal für **${names[category] || "Logs"}** aus. Diese Auswahl betrifft nur diese Log-Art.`,
+          embeds: [], components: [new ActionRowBuilder().addComponents(menu), new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück zum Hauptmenü").setStyle(ButtonStyle.Secondary)
+          )]
+        });
+      }
+
       if (interaction.customId === "setup:embed_roles" || interaction.customId === "setup:dm_roles") {
         const commandName = interaction.customId === "setup:dm_roles" ? "dm" : "embed";
         const currentRoles = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
@@ -623,15 +678,10 @@ client.on(Events.InteractionCreate, async interaction => {
       if (interaction.customId === "setup:set_log_channel") {
         const menu = new ChannelSelectMenuBuilder()
           .setCustomId("setup:log_channel")
-          .setPlaceholder("Textkanal für Bot-Logs auswählen")
+          .setPlaceholder("Allgemeinen Log-Kanal auswählen")
           .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-          .setMinValues(1)
-          .setMaxValues(1);
-        return interaction.reply({
-          content: "Wähle den Kanal aus, in den die Bot-Protokolle gesendet werden sollen.",
-          components: [new ActionRowBuilder().addComponents(menu)],
-          ephemeral: true
-        });
+          .setMinValues(1).setMaxValues(1);
+        return interaction.reply({ content: "Wähle den allgemeinen Log-Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
       }
 
       if (interaction.customId === "setup:verification_role") {
@@ -748,11 +798,27 @@ client.on(Events.InteractionCreate, async interaction => {
       return interaction.update({ content: `Verifizierungskanal gespeichert: ${channel || `<#${interaction.values[0]}>`}. Klicke anschließend in /setup auf „Nachricht veröffentlichen“.`, components: [] });
     }
 
+    if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:log_channel_select:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen Log-Kanäle ändern.", ephemeral: true });
+      const category = interaction.customId.split(":")[3];
+      const allowed = ["verification", "commands", "moderation", "members", "general"];
+      if (!allowed.includes(category)) return interaction.reply({ content: "Unbekannte Log-Kategorie.", ephemeral: true });
+      const config = getGuildConfig(interaction.guildId);
+      if (!config.logChannels) config.logChannels = {};
+      config.logChannels[category] = interaction.values[0];
+      saveConfig();
+      const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Mitglieder-Logs", general: "Allgemeine Logs" };
+      return interaction.update({ content: `Kanal für **${names[category]}** gespeichert: <#${interaction.values[0]}>`, embeds: [], components: [] });
+    }
+
     if (interaction.isChannelSelectMenu() && interaction.customId === "setup:log_channel") {
       if (!interaction.guild || !isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen den Log-Kanal ändern.", ephemeral: true });
       }
-      getGuildConfig(interaction.guildId).logChannelId = interaction.values[0];
+      const logConfig = getGuildConfig(interaction.guildId);
+      logConfig.logChannelId = interaction.values[0];
+      if (!logConfig.logChannels) logConfig.logChannels = {};
+      logConfig.logChannels.general = interaction.values[0];
       saveConfig();
       const selectedChannel = interaction.guild.channels.cache.get(interaction.values[0]);
       await interaction.update({
