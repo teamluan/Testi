@@ -342,11 +342,11 @@ function hasCommandAccess(interaction, commandName) {
 
 function roleSettingsPanel(guild, commandName, selectedRoleIds) {
   const roleNames = selectedRoleIds.map(id => guild.roles.cache.get(id)?.name || "Unbekannte Rolle");
-  const summary = roleNames.length ? roleNames.map(name => `• ${name}`).join("\\n") : "Noch keine Rollen ausgewählt.";
+  const summary = roleNames.length ? roleNames.map(name => `• ${name}`).join("\n") : "Noch keine Rollen ausgewählt.";
   const embed = new EmbedBuilder()
     .setColor(0x5865F2)
     .setTitle(`Einstellungen für /${commandName}`)
-    .setDescription(`**Aktuell ausgewählt:**\\n${summary}\\n\\nWähle unten die Rollen aus, die **/${commandName}** benutzen dürfen. Die Auswahl wird erst mit **Speichern** übernommen.\\nServer-Administratoren behalten immer Zugriff.`);
+    .setDescription(`**Aktuell ausgewählt:**\n${summary}\n\nWähle unten die Rollen aus, die **/${commandName}** benutzen dürfen. Die Auswahl wird erst mit **Speichern** übernommen.\nServer-Administratoren behalten immer Zugriff.`);
   const menu = new RoleSelectMenuBuilder()
     .setCustomId(`setup:role_draft:${commandName}`)
     .setPlaceholder("Erlaubte Rollen auswählen")
@@ -690,7 +690,7 @@ client.on(Events.InteractionCreate, async interaction => {
         getGuildConfig(interaction.guildId).commandRoles[commandName] = [...selected];
         saveConfig();
         setupRoleDrafts.delete(key);
-        return interaction.update({ content: `Gespeichert! **/${commandName}** dürfen folgende Rollen verwenden:\\n${selected.length ? selected.map(id => `• <@&${id}>`).join("\\n") : "Keine Rollen ausgewählt – der Befehl ist für alle verfügbar."}\\n\\nServer-Administratoren behalten immer Zugriff.`, embeds: [], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Zurück zu Befehlen").setStyle(ButtonStyle.Secondary))] });
+        return interaction.update({ content: `Gespeichert! **/${commandName}** dürfen folgende Rollen verwenden:\n${selected.length ? selected.map(id => `• <@&${id}>`).join("\n") : "Keine Rollen ausgewählt – der Befehl ist für alle verfügbar."}\n\nServer-Administratoren behalten immer Zugriff.`, embeds: [], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Zurück zu Befehlen").setStyle(ButtonStyle.Secondary))] });
       }
       if (interaction.customId.startsWith("setup:role_reset:")) {
         const commandName = interaction.customId.split(":")[2];
