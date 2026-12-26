@@ -562,6 +562,7 @@ client.on(Events.InteractionCreate, async interaction => {
             make("setup:verification_role", "Verifizierungsrolle wählen"),
             make("setup:verification_channel", "Verifizierungskanal wählen"),
             make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
+            make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
             make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
           ]));
         }
@@ -702,6 +703,12 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.reply({
           content: "Wähle den Kanal, in dem die Verifizierungsnachricht erscheinen soll.",
           components: [new ActionRowBuilder().addComponents(menu)],
+          ephemeral: true
+        });
+      }
+      if (interaction.customId === "setup:verification_image_help") {
+        return interaction.reply({
+          content: "Um ein Bild hinzuzufügen, führe **/setup** aus und lade deine Bilddatei im Feld **verifizierungsbild** hoch. Unterstützt werden PNG, JPG, GIF und WEBP. Danach kannst du hier auf **Nachricht veröffentlichen** klicken.",
           ephemeral: true
         });
       }
