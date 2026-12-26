@@ -579,6 +579,12 @@ client.on(Events.InteractionCreate, async interaction => {
             make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
           ]));
         }
+        if (section === "welcome_leave") {
+          return interaction.update(setupSubmenu("Willkommen & Verlassen", "Wähle aus, ob du die Willkommens- oder Verlassensnachricht bearbeiten möchtest.", [
+            make("setup:welcome_leave:welcome", "Willkommensnachricht", ButtonStyle.Success),
+            make("setup:welcome_leave:leave", "Verlassensnachricht", ButtonStyle.Secondary)
+          ]));
+        }
         if (section === "logs") {
           return interaction.update(setupSubmenu("Log-Einstellungen", "Wähle aus, für welche Ereignisse du einen eigenen Log-Kanal festlegen möchtest.", [
             make("setup:logcat:verification", "Verifizierungslogs"),
@@ -607,6 +613,55 @@ client.on(Events.InteractionCreate, async interaction => {
           ]));
         }
       }
+      if (interaction.customId.startsWith("setup:welcome_leave:")) {
+        const type = interaction.customId.split(":")[2];
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        const buttons = [
+          make("setup:welcome_leave_channel:" + type, "Kanal auswählen"),
+          make("setup:welcome_leave_text:" + type, "Nachricht bearbeiten", ButtonStyle.Secondary),
+          make("setup:welcome_leave_image:" + type, "Bild unten hinzufügen", ButtonStyle.Secondary),
+          make("setup:welcome_leave_remove:" + type, "Nachricht entfernen", ButtonStyle.Danger)
+        ];
+        return interaction.update(setupSubmenu(type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht", "Wähle einen Kanal, bearbeite den Text mit [User], füge ein Bild unten hinzu oder deaktiviere die Nachricht.", buttons));
+      }
+      if (interaction.customId.startsWith("setup:welcome_leave_channel:")) {
+        const type = interaction.customId.split(":")[3];
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        const menu = new ChannelSelectMenuBuilder()
+          .setCustomId("setup:welcome_leave_channel_select:" + type)
+          .setPlaceholder(type === "welcome" ? "Willkommenskanal auswählen" : "Verlassenskanal auswählen")
+          .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+          .setMinValues(1).setMaxValues(1);
+        return interaction.reply({ content: "Wähle den Kanal für diese Nachricht aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+      }
+      if (interaction.customId.startsWith("setup:welcome_leave_text:")) {
+        const type = interaction.customId.split(":")[3];
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        const current = getGuildConfig(interaction.guildId).welcomeLeave[type].message || "";
+        const modal = new ModalBuilder().setCustomId("setup:welcome_leave_text_modal:" + type).setTitle(type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht");
+        const input = new TextInputBuilder().setCustomId("message").setLabel("Nachricht – [User] pingt das Mitglied").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1800).setValue(current.slice(0, 1800));
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal);
+      }
+      if (interaction.customId.startsWith("setup:welcome_leave_image:")) {
+        const type = interaction.customId.split(":")[3];
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        const upload = new FileUploadBuilder().setCustomId("welcome_leave_image_file").setMinValues(1).setMaxValues(1).setFileTypes("image");
+        const uploadLabel = new LabelBuilder().setLabel("Bilddatei auswählen").setDescription("Das Bild wird unten im Embed angezeigt.").setFileUploadComponent(upload);
+        const modal = new ModalBuilder().setCustomId("setup:welcome_leave_image_modal:" + type).setTitle(type === "welcome" ? "Willkommensbild hinzufügen" : "Verlassensbild hinzufügen").addLabelComponents(uploadLabel);
+        return interaction.showModal(modal);
+      }
+      if (interaction.customId.startsWith("setup:welcome_leave_remove:")) {
+        const type = interaction.customId.split(":")[3];
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        const item = getGuildConfig(interaction.guildId).welcomeLeave[type];
+        delete item.channelId;
+        delete item.imageUrl;
+        item.message = type === "welcome" ? "Willkommen [User] auf unserem Server!" : "[User] hat den Server verlassen.";
+        saveConfig();
+        return interaction.update({ content: type === "welcome" ? "Die Willkommensnachricht wurde deaktiviert und entfernt." : "Die Verlassensnachricht wurde deaktiviert und entfernt.", embeds: [], components: [] });
+      }
+
       if (interaction.customId.startsWith("setup:logcat:")) {
         const category = interaction.customId.split(":")[2];
         if (category === "remove") {
