@@ -52,7 +52,10 @@ function getGuildConfig(guildId) {
 }
 
 function isServerAdmin(interaction) {
-  return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
+  return Boolean(
+    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+    interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)
+  );
 }
 
 async function sendLog(guild, embed) {
@@ -140,7 +143,8 @@ const commands = [
   new SlashCommandBuilder()
     .setName("setup")
     .setDescription("Öffnet die Einstellungen des Bots")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    // Sichtbar in der Befehlsliste; die Berechtigung wird sicher im Handler geprüft.
+    .setDefaultMemberPermissions(null)
     .setDMPermission(false)
     .toJSON()
 ];
@@ -150,7 +154,7 @@ client.once(Events.ClientReady, async readyClient => {
   try {
     const rest = new REST({ version: "10" }).setToken(token);
     await rest.put(Routes.applicationCommands(readyClient.user.id), { body: commands });
-    console.log("/embed und /setup wurden global registriert. Die Anzeige kann etwas dauern.");
+    console.log("Slash-Commands erfolgreich global registriert:", commands.map(command => "/" + command.name).join(", "));
   } catch (error) {
     console.error("Slash-Commands konnten nicht registriert werden:", error.message || error);
   }
@@ -196,7 +200,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isChatInputCommand() && interaction.commandName === "setup") {
       if (!isServerAdmin(interaction)) {
-        return interaction.reply({ content: "Nur Server-Administratoren dürfen das Bot-Setup öffnen.", ephemeral: true });
+        return interaction.reply({ content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Bot-Setup zu öffnen.", ephemeral: true });
       }
       return interaction.reply(setupPanel());
     }
