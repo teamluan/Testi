@@ -18,6 +18,8 @@ const {
   RoleSelectMenuBuilder,
   ChannelSelectMenuBuilder,
   ModalBuilder,
+  FileUploadBuilder,
+  LabelBuilder,
   TextInputBuilder,
   TextInputStyle,
   AuditLogEvent,
@@ -263,7 +265,6 @@ const commands = [
     .addStringOption(option => option.setName("text").setDescription("Normaler Nachrichtentext").setMaxLength(2000).setRequired(false))
     .addStringOption(option => option.setName("farbe").setDescription("Hex-Farbcode, zum Beispiel #2ECC71").setMaxLength(7).setRequired(false))
     .addStringOption(option => option.setName("footer").setDescription("Kleiner Text am unteren Rand").setMaxLength(2048).setRequired(false))
-    .addAttachmentOption(option => option.setName("bild").setDescription("Bilddatei für das Embed auswählen").setRequired(false))
     .addChannelOption(option => option.setName("kanal").setDescription("Zielkanal (optional)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
     .setDMPermission(false)
     .toJSON(),
@@ -278,7 +279,6 @@ const commands = [
     .addStringOption(option => option.setName("text").setDescription("Normaler Nachrichtentext").setMaxLength(2000).setRequired(false))
     .addStringOption(option => option.setName("farbe").setDescription("Hex-Farbcode, zum Beispiel #2ECC71").setMaxLength(7).setRequired(false))
     .addStringOption(option => option.setName("footer").setDescription("Kleiner Text am unteren Rand").setMaxLength(2048).setRequired(false))
-    .addAttachmentOption(option => option.setName("bild").setDescription("Bilddatei für das Embed auswählen").setRequired(false))
     .setDMPermission(false)
     .toJSON(),
 
@@ -331,7 +331,6 @@ const commands = [
   new SlashCommandBuilder()
     .setName("setup")
     .setDescription("Öffnet die Einstellungen des Bots")
-    .addAttachmentOption(option => option.setName("verifizierungsbild").setDescription("Optionales Bild unten im Verifizierungs-Embed").setRequired(false))
     // Sichtbar in der Befehlsliste; die Berechtigung wird sicher im Handler geprüft.
     .setDefaultMemberPermissions(null)
     .setDMPermission(false)
@@ -440,18 +439,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!isServerAdmin(interaction)) {
         return interaction.reply({ content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Bot-Setup zu öffnen.", ephemeral: true });
       }
-      const verificationImage = interaction.options.getAttachment("verifizierungsbild");
-      if (verificationImage) {
-        if (!verificationImage.contentType?.startsWith("image/")) {
-          return interaction.reply({ content: "Bitte lade eine gültige Bilddatei hoch (PNG, JPG, GIF oder WEBP).", ephemeral: true });
-        }
-        getGuildConfig(interaction.guildId).verification.imageUrl = verificationImage.url;
-        saveConfig();
-      }
-      return interaction.reply({
-        ...setupPanel(),
-        ...(verificationImage ? { content: "Verifizierungsbild gespeichert. Es wird unten im Embed angezeigt, wenn du die Verifizierungsnachricht veröffentlichst." } : {})
-      });
+      return interaction.reply(setupPanel());
     }
 
     if (interaction.isButton() && interaction.customId === "verify:claim") {
@@ -710,15 +698,19 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
       if (interaction.customId === "setup:verification_image_help" || interaction.customId === "setup:verification_image_modal") {
-        const modal = new ModalBuilder().setCustomId("setup:verification_image_modal_submit").setTitle("Verifizierungsbild hinzufügen");
-        const input = new TextInputBuilder()
-          .setCustomId("image_url")
-          .setLabel("Direkter Bildlink (HTTPS)")
-          .setStyle(TextInputStyle.Short)
-          .setRequired(true)
-          .setMaxLength(1000)
-          .setPlaceholder("https://example.com/bild.png");
-        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        const upload = new FileUploadBuilder()
+          .setCustomId("verification_image_file")
+          .setMinValues(1)
+          .setMaxValues(1)
+          .setFileTypes("image");
+        const uploadLabel = new LabelBuilder()
+          .setLabel("Bilddatei auswählen")
+          .setDescription("Wähle ein Bild von deinem Gerät aus.")
+          .setFileUploadComponent(upload);
+        const modal = new ModalBuilder()
+          .setCustomId("setup:verification_image_modal_submit")
+          .setTitle("Verifizierungsbild hinzufügen")
+          .addLabelComponents(uploadLabel);
         return interaction.showModal(modal);
       }
       if (interaction.customId === "setup:verification_text") {
@@ -780,13 +772,13 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_image_modal_submit") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const imageUrl = interaction.fields.getTextInputValue("image_url").trim();
-      let parsed;
-      try { parsed = new URL(imageUrl); } catch { return interaction.reply({ content: "Bitte gib einen gültigen HTTPS-Bildlink ein.", ephemeral: true }); }
-      if (parsed.protocol !== "https:") return interaction.reply({ content: "Der Bildlink muss mit https:// beginnen.", ephemeral: true });
-      getGuildConfig(interaction.guildId).verification.imageUrl = imageUrl;
+      const uploadedFiles = interaction.fields.getUploadedFiles("verification_image_file");
+      const image = uploadedFiles?.first();
+      if (!image) return interaction.reply({ content: "Du hast keine Bilddatei ausgewählt.", ephemeral: true });
+      if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", ephemeral: true });
+      getGuildConfig(interaction.guildId).verification.imageUrl = image.url;
       saveConfig();
-      return interaction.reply({ content: "Verifizierungsbild gespeichert. Klicke im Setup auf „Nachricht veröffentlichen“, damit es angezeigt wird.", ephemeral: true });
+      return interaction.reply({ content: "Bilddatei gespeichert. Klicke im Setup auf „Nachricht veröffentlichen“, damit sie angezeigt wird.", ephemeral: true });
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_text_modal") {
@@ -995,12 +987,11 @@ client.on(Events.InteractionCreate, async interaction => {
       const plainText = interaction.options.getString("text");
       const colorInput = interaction.options.getString("farbe");
       const footer = interaction.options.getString("footer");
-      const image = interaction.options.getAttachment("bild");
 
-      if (!plainText && !title && !description && !footer && !colorInput && !image) {
+      if (!plainText && !title && !description && !footer && !colorInput) {
         await logCommandResult(interaction, "VERWEIGERT", "Es wurde kein Nachrichteninhalt angegeben.", 0xE74C3C);
         return interaction.reply({
-          content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe**, **footer** oder **bild** an.",
+          content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
           ephemeral: true
         });
       }
@@ -1010,7 +1001,6 @@ client.on(Events.InteractionCreate, async interaction => {
       if (title) { embed.setTitle(title); hasEmbed = true; }
       if (description) { embed.setDescription(description); hasEmbed = true; }
       if (footer) { embed.setFooter({ text: footer }); hasEmbed = true; }
-      if (image) { embed.setImage(image.url); hasEmbed = true; }
 
       if (colorInput) {
         const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
@@ -1060,10 +1050,9 @@ client.on(Events.InteractionCreate, async interaction => {
       const plainText = interaction.options.getString("text");
       const colorInput = interaction.options.getString("farbe");
       const footer = interaction.options.getString("footer");
-      const image = interaction.options.getAttachment("bild");
       const target = interaction.options.getChannel("kanal") || interaction.channel;
 
-      if (!plainText && !title && !description && !footer && !colorInput && !image) {
+      if (!plainText && !title && !description && !footer && !colorInput) {
         return interaction.reply({
           content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
           ephemeral: true
@@ -1081,7 +1070,6 @@ client.on(Events.InteractionCreate, async interaction => {
       if (title) { embed.setTitle(title); hasEmbed = true; }
       if (description) { embed.setDescription(description); hasEmbed = true; }
       if (footer) { embed.setFooter({ text: footer }); hasEmbed = true; }
-      if (image) { embed.setImage(image.url); hasEmbed = true; }
 
       if (colorInput) {
         const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
