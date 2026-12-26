@@ -392,35 +392,42 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
 // Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
 async function sendWelcomeLeaveMessage(member, type) {
-  const config = getGuildConfig(member.guild.id).welcomeLeave[type];
-  if (!config?.channelId) return;
+  const guildConfig = getGuildConfig(member.guild.id);
+  const config = guildConfig.welcomeLeave[type];
+  // Der unter /setup > Logs eingestellte Join-/Leave-Log-Kanal hat Vorrang.
+  // So wird pro Ereignis nur eine Nachricht gesendet.
+  const targetChannelId = guildConfig.logChannels?.members || config?.channelId;
+  if (!targetChannelId) return;
   try {
-    const channel = await member.guild.channels.fetch(config.channelId).catch(() => null);
+    const channel = await member.guild.channels.fetch(targetChannelId).catch(() => null);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return;
-    const fallback = type === "welcome" ? "Willkommen [User] auf unserem Server!" : "[User] hat den Server verlassen.";
-    // Der eigentliche Nachrichtentext steht im Embed; [User] wird dort als Name angezeigt.
-    const embedText = (config.message || fallback).replace(/\[User\]/gi, member.displayName);
+    const isJoin = type === "welcome";
+    const fallback = isJoin ? "Willkommen [User] auf unserem Server!" : "[User] hat den Server verlassen.";
+    const embedText = (config?.message || fallback).replace(/\[User\]/gi, member.displayName);
     const embed = new EmbedBuilder()
-      .setColor(type === "welcome" ? 0x2ECC71 : 0xE67E22)
+      .setColor(isJoin ? 0x2ECC71 : 0xE67E22)
+      .setTitle(isJoin ? "Mitglied beigetreten" : "Mitglied hat den Server verlassen")
       .setDescription(embedText)
+      .addFields(
+        { name: "Mitglied", value: member.user.tag, inline: true },
+        { name: "Benutzer-ID", value: member.id, inline: true }
+      )
       .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
       .setTimestamp();
-    if (config.imageUrl) embed.setImage(config.imageUrl);
-    // Nur der Ping steht außerhalb des Embeds.
+    if (config?.imageUrl) embed.setImage(config.imageUrl);
+    // Nur der Ping steht außerhalb des Embeds; Text und Log-Details sind im Embed.
     await channel.send({ content: member.toString(), embeds: [embed], allowedMentions: { users: [member.id], parse: [] } });
   } catch (error) {
-    console.error("Willkommens-/Verlassensnachricht konnte nicht gesendet werden:", error.message || error);
+    console.error("Join-/Leave-Log konnte nicht gesendet werden:", error.message || error);
   }
 }
 
 client.on(Events.GuildMemberAdd, async member => {
   await sendWelcomeLeaveMessage(member, "welcome");
-  await sendLog(member.guild, logEmbed("Mitglied beigetreten", `**Mitglied:** ${member.user.tag} (${member.id})`, 0x2ECC71), "members");
 });
 
 client.on(Events.GuildMemberRemove, async member => {
   await sendWelcomeLeaveMessage(member, "leave");
-  await sendLog(member.guild, logEmbed("Mitglied hat den Server verlassen", `**Mitglied:** ${member.user.tag} (${member.id})`, 0xE67E22), "members");
   try {
     const logs = await member.guild.fetchAuditLogs({
       type: AuditLogEvent.MemberKick,
@@ -626,7 +633,7 @@ client.on(Events.InteractionCreate, async interaction => {
             make("setup:logcat:verification", "Verifizierungslogs"),
             make("setup:logcat:commands", "Command-Logs"),
             make("setup:logcat:moderation", "Moderationslogs"),
-            make("setup:logcat:members", "Mitglieder-Logs"),
+            make("setup:logcat:members", "Join-/Leave-Logs"),
             make("setup:logcat:general", "Allgemeiner Log-Kanal", ButtonStyle.Secondary),
             make("setup:logcat:remove", "Log-Kanal entfernen", ButtonStyle.Danger)
           ]));
@@ -707,7 +714,7 @@ client.on(Events.InteractionCreate, async interaction => {
           saveConfig();
           return interaction.update({ content: "Alle gespeicherten Log-Kanäle wurden entfernt.", embeds: [], components: [] });
         }
-        const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Mitglieder-Logs", general: "Allgemeine Logs" };
+        const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Join-/Leave-Logs", general: "Allgemeine Logs" };
         const menu = new ChannelSelectMenuBuilder()
           .setCustomId(`setup:log_channel_select:${category}`)
           .setPlaceholder(`Kanal für ${names[category] || "Logs"} auswählen`)
