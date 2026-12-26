@@ -858,6 +858,28 @@ client.on(Events.InteractionCreate, async interaction => {
       return interaction.reply({ content: "Bilddatei gespeichert. Klicke im Setup auf „Nachricht veröffentlichen“, damit sie angezeigt wird.", ephemeral: true });
     }
 
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:welcome_leave_text_modal:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const type = interaction.customId.split(":")[3];
+      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+      getGuildConfig(interaction.guildId).welcomeLeave[type].message = interaction.fields.getTextInputValue("message");
+      saveConfig();
+      return interaction.reply({ content: "Nachricht gespeichert. [User] pingt das Mitglied.", ephemeral: true });
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:welcome_leave_image_modal:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const type = interaction.customId.split(":")[3];
+      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+      const uploadedFiles = interaction.fields.getUploadedFiles("welcome_leave_image_file");
+      const image = uploadedFiles?.first();
+      if (!image) return interaction.reply({ content: "Du hast keine Bilddatei ausgewählt.", ephemeral: true });
+      if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", ephemeral: true });
+      getGuildConfig(interaction.guildId).welcomeLeave[type].imageUrl = image.url;
+      saveConfig();
+      return interaction.reply({ content: "Bild gespeichert. Es wird unten im Embed angezeigt.", ephemeral: true });
+    }
+
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_text_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.message = interaction.fields.getTextInputValue("message");
@@ -880,6 +902,15 @@ client.on(Events.InteractionCreate, async interaction => {
       saveConfig();
       return interaction.reply({ content: invite ? "Einladungslink gespeichert." : "Einladungslink entfernt.", ephemeral: true });
     }
+    if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:welcome_leave_channel_select:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const type = interaction.customId.split(":")[3];
+      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+      getGuildConfig(interaction.guildId).welcomeLeave[type].channelId = interaction.values[0];
+      saveConfig();
+      return interaction.update({ content: (type === "welcome" ? "Willkommenskanal" : "Verlassenskanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
+    }
+
     if (interaction.isChannelSelectMenu() && interaction.customId === "setup:verification_channel_select") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.channelId = interaction.values[0];
