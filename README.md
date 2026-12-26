@@ -1,6 +1,6 @@
 # Team Luan – Discord Bot
 
-Der Bot stellt aktuell **/embed** und **/setup** bereit.
+Der Bot stellt aktuell **/embed**, **/dm** und **/setup** bereit.
 
 ## /embed
 - Normaler Nachrichtentext
@@ -10,11 +10,22 @@ Der Bot stellt aktuell **/embed** und **/setup** bereit.
 - Optionaler Zielkanal
 - Die erlaubten Rollen können über /setup festgelegt werden.
 
+## /dm
+Sendet einer ausgewählten Person eine Direktnachricht mit denselben Gestaltungsoptionen wie `/embed`:
+- Empfänger über `person`
+- Normaler Nachrichtentext
+- Embed-Titel und Beschreibung
+- Hex-Farbe und Footer
+- Der Log-Kanal protokolliert die Command-Nutzung sowie den Empfänger. Der private Nachrichteninhalt wird aus Datenschutzgründen nicht im Server-Log gespeichert.
+- Die erlaubten Rollen für `/dm` können ebenfalls über `/setup` festgelegt werden.
+
 ## /setup
 Nur Server-Administratoren können den Befehl öffnen.
 
 - **/embed – Rollen festlegen:** Wähle aus, welche Serverrollen /embed verwenden dürfen.
 - **/embed – Rechte zurücksetzen:** Entfernt die Rollenbeschränkung.
+- **/dm – Rollen festlegen:** Wählt aus, welche Rollen `/dm` verwenden dürfen.
+- **/dm – Rechte zurücksetzen:** Entfernt die Rollenbeschränkung für `/dm`.
 - **Log-Kanal festlegen:** Wähle einen Textkanal, in den Bot-Protokolle geschickt werden.
 - **Log-Kanal entfernen:** Schaltet die Discord-Protokolle wieder aus.
 - Protokolliert, wer welchen Slash-Command verwendet hat (auch abgewiesene Command-Versuche).
