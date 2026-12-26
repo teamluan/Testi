@@ -4,7 +4,7 @@
   "description": "Discord.js-Bot mit interaktivem Embed-Builder",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "node deploy-commands.js && node index.js",
     "commands": "node deploy-commands.js"
   },
   "engines": {
