@@ -260,6 +260,7 @@ const commands = [
     .addStringOption(option => option.setName("text").setDescription("Normaler Nachrichtentext").setMaxLength(2000).setRequired(false))
     .addStringOption(option => option.setName("farbe").setDescription("Hex-Farbcode, zum Beispiel #2ECC71").setMaxLength(7).setRequired(false))
     .addStringOption(option => option.setName("footer").setDescription("Kleiner Text am unteren Rand").setMaxLength(2048).setRequired(false))
+    .addAttachmentOption(option => option.setName("bild").setDescription("Bilddatei für das Embed auswählen").setRequired(false))
     .addChannelOption(option => option.setName("kanal").setDescription("Zielkanal (optional)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
     .setDMPermission(false)
     .toJSON(),
@@ -274,6 +275,7 @@ const commands = [
     .addStringOption(option => option.setName("text").setDescription("Normaler Nachrichtentext").setMaxLength(2000).setRequired(false))
     .addStringOption(option => option.setName("farbe").setDescription("Hex-Farbcode, zum Beispiel #2ECC71").setMaxLength(7).setRequired(false))
     .addStringOption(option => option.setName("footer").setDescription("Kleiner Text am unteren Rand").setMaxLength(2048).setRequired(false))
+    .addAttachmentOption(option => option.setName("bild").setDescription("Bilddatei für das Embed auswählen").setRequired(false))
     .setDMPermission(false)
     .toJSON(),
 
@@ -953,11 +955,12 @@ client.on(Events.InteractionCreate, async interaction => {
       const plainText = interaction.options.getString("text");
       const colorInput = interaction.options.getString("farbe");
       const footer = interaction.options.getString("footer");
+      const image = interaction.options.getAttachment("bild");
 
-      if (!plainText && !title && !description && !footer && !colorInput) {
+      if (!plainText && !title && !description && !footer && !colorInput && !image) {
         await logCommandResult(interaction, "VERWEIGERT", "Es wurde kein Nachrichteninhalt angegeben.", 0xE74C3C);
         return interaction.reply({
-          content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
+          content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe**, **footer** oder **bild** an.",
           ephemeral: true
         });
       }
@@ -967,6 +970,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (title) { embed.setTitle(title); hasEmbed = true; }
       if (description) { embed.setDescription(description); hasEmbed = true; }
       if (footer) { embed.setFooter({ text: footer }); hasEmbed = true; }
+      if (image) { embed.setImage(image.url); hasEmbed = true; }
 
       if (colorInput) {
         const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
@@ -1016,9 +1020,10 @@ client.on(Events.InteractionCreate, async interaction => {
       const plainText = interaction.options.getString("text");
       const colorInput = interaction.options.getString("farbe");
       const footer = interaction.options.getString("footer");
+      const image = interaction.options.getAttachment("bild");
       const target = interaction.options.getChannel("kanal") || interaction.channel;
 
-      if (!plainText && !title && !description && !footer && !colorInput) {
+      if (!plainText && !title && !description && !footer && !colorInput && !image) {
         return interaction.reply({
           content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
           ephemeral: true
@@ -1036,6 +1041,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (title) { embed.setTitle(title); hasEmbed = true; }
       if (description) { embed.setDescription(description); hasEmbed = true; }
       if (footer) { embed.setFooter({ text: footer }); hasEmbed = true; }
+      if (image) { embed.setImage(image.url); hasEmbed = true; }
 
       if (colorInput) {
         const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
