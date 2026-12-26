@@ -101,7 +101,7 @@ function setupPanel() {
       "**Befehlsrechte:** Lege fest, welche Rollen einen Befehl verwenden dürfen. " +
       "Server-Administratoren behalten immer Zugriff.\n\n" +
       "**Log-Kanal:** Protokolliert Command-Nutzung und erkannte Kicks durch den Bot.\n\n" +
-      "**Aktuell:** /embed"
+      "**Befehle:** /embed und /dm"
     )
     .setFooter({ text: "Die Einstellungen werden dauerhaft gespeichert." });
 
@@ -115,16 +115,26 @@ function setupPanel() {
       .setLabel("/embed – Rechte zurücksetzen")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
+      .setCustomId("setup:dm_roles")
+      .setLabel("/dm – Rollen festlegen")
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId("setup:reset_dm")
+      .setLabel("/dm – Rechte zurücksetzen")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
       .setCustomId("setup:set_log_channel")
       .setLabel("Log-Kanal festlegen")
-      .setStyle(ButtonStyle.Success),
+      .setStyle(ButtonStyle.Success)
+  );
+  const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId("setup:remove_log_channel")
       .setLabel("Log-Kanal entfernen")
       .setStyle(ButtonStyle.Danger)
   );
 
-  return { embeds: [embed], components: [row], ephemeral: true };
+  return { embeds: [embed], components: [row, row2], ephemeral: true };
 }
 
 const commands = [
@@ -137,6 +147,18 @@ const commands = [
     .addStringOption(option => option.setName("farbe").setDescription("Hex-Farbcode, zum Beispiel #2ECC71").setMaxLength(7).setRequired(false))
     .addStringOption(option => option.setName("footer").setDescription("Kleiner Text am unteren Rand").setMaxLength(2048).setRequired(false))
     .addChannelOption(option => option.setName("kanal").setDescription("Zielkanal (optional)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName("dm")
+    .setDescription("Sendet einer Person eine Direktnachricht")
+    .addUserOption(option => option.setName("person").setDescription("Empfänger der Direktnachricht").setRequired(true))
+    .addStringOption(option => option.setName("titel").setDescription("Titel des Embeds").setMaxLength(256).setRequired(false))
+    .addStringOption(option => option.setName("beschreibung").setDescription("Text im Embed").setMaxLength(4000).setRequired(false))
+    .addStringOption(option => option.setName("text").setDescription("Normaler Nachrichtentext").setMaxLength(2000).setRequired(false))
+    .addStringOption(option => option.setName("farbe").setDescription("Hex-Farbcode, zum Beispiel #2ECC71").setMaxLength(7).setRequired(false))
+    .addStringOption(option => option.setName("footer").setDescription("Kleiner Text am unteren Rand").setMaxLength(2048).setRequired(false))
     .setDMPermission(false)
     .toJSON(),
 
@@ -212,9 +234,12 @@ client.on(Events.GuildMemberRemove, async member => {
 client.on(Events.InteractionCreate, async interaction => {
   try {
     if (interaction.isChatInputCommand()) {
+      const dmRecipient = interaction.commandName === "dm"
+        ? interaction.options.getUser("person")
+        : null;
       await sendLog(interaction.guild, logEmbed(
         "Slash-Command verwendet",
-        `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}`,
+        `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}${dmRecipient ? `\n**DM-Empfänger:** ${dmRecipient.tag} (${dmRecipient.id})` : ""}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}`,
         0x3498DB
       ));
     }
@@ -231,29 +256,31 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
       }
 
-      if (interaction.customId === "setup:embed_roles") {
-        const currentRoles = getGuildConfig(interaction.guildId).commandRoles.embed || [];
+      if (interaction.customId === "setup:embed_roles" || interaction.customId === "setup:dm_roles") {
+        const commandName = interaction.customId === "setup:dm_roles" ? "dm" : "embed";
+        const currentRoles = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
         const menu = new RoleSelectMenuBuilder()
-          .setCustomId("setup:roles:embed")
-          .setPlaceholder("Rollen auswählen, die /embed nutzen dürfen")
+          .setCustomId(`setup:roles:${commandName}`)
+          .setPlaceholder(`Rollen auswählen, die /${commandName} nutzen dürfen`)
           .setMinValues(0)
           .setMaxValues(25);
 
         const row = new ActionRowBuilder().addComponents(menu);
         return interaction.reply({
           content: currentRoles.length
-            ? "Wähle die Rollen aus, die **/embed** verwenden dürfen. Die aktuelle Auswahl wird im Menü angezeigt."
-            : "Für **/embed** sind aktuell keine Rollen eingeschränkt. Wähle die erlaubten Rollen aus.",
+            ? `Wähle die Rollen aus, die **/${commandName}** verwenden dürfen.`
+            : `Für **/${commandName}** sind aktuell keine Rollen eingeschränkt. Wähle die erlaubten Rollen aus.`,
           components: [row],
           ephemeral: true
         });
       }
 
-      if (interaction.customId === "setup:reset_embed") {
-        delete getGuildConfig(interaction.guildId).commandRoles.embed;
+      if (interaction.customId === "setup:reset_embed" || interaction.customId === "setup:reset_dm") {
+        const commandName = interaction.customId === "setup:reset_dm" ? "dm" : "embed";
+        delete getGuildConfig(interaction.guildId).commandRoles[commandName];
         saveConfig();
         return interaction.reply({
-          content: "Die Rechte für **/embed** wurden zurückgesetzt. Der Befehl ist wieder für alle Mitglieder verfügbar. Administratoren haben immer Zugriff.",
+          content: `Die Rechte für **/${commandName}** wurden zurückgesetzt. Der Befehl ist wieder für alle Mitglieder verfügbar. Administratoren haben immer Zugriff.`,
           ephemeral: true
         });
       }
@@ -297,12 +324,16 @@ client.on(Events.InteractionCreate, async interaction => {
       return;
     }
 
-    if (interaction.isRoleSelectMenu() && interaction.customId === "setup:roles:embed") {
+    if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:roles:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
       }
 
-      getGuildConfig(interaction.guildId).commandRoles.embed = interaction.values;
+      const commandName = interaction.customId.split(":")[2];
+      if (!["embed", "dm"].includes(commandName)) {
+        return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+      }
+      getGuildConfig(interaction.guildId).commandRoles[commandName] = interaction.values;
       saveConfig();
 
       const roleNames = interaction.values.length
@@ -310,12 +341,72 @@ client.on(Events.InteractionCreate, async interaction => {
         : "Keine Rollen ausgewählt";
 
       return interaction.update({
-        content: `Die erlaubten Rollen für **/embed** wurden gespeichert.\n**Auswahl:** ${roleNames}\n\nServer-Administratoren behalten immer Zugriff.`,
+        content: `Die erlaubten Rollen für **/${commandName}** wurden gespeichert.\n**Auswahl:** ${roleNames}\n\nServer-Administratoren behalten immer Zugriff.`,
         components: []
       });
     }
 
     if (!interaction.isChatInputCommand()) return;
+
+
+    if (interaction.commandName === "dm") {
+      if (!hasCommandAccess(interaction, "dm")) {
+        return interaction.reply({
+          content: "Du hast keine Berechtigung, **/dm** zu verwenden. Bitte wende dich an einen Server-Administrator.",
+          ephemeral: true
+        });
+      }
+
+      const recipient = interaction.options.getUser("person");
+      const title = interaction.options.getString("titel");
+      const description = interaction.options.getString("beschreibung");
+      const plainText = interaction.options.getString("text");
+      const colorInput = interaction.options.getString("farbe");
+      const footer = interaction.options.getString("footer");
+
+      if (!plainText && !title && !description && !footer && !colorInput) {
+        return interaction.reply({
+          content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
+          ephemeral: true
+        });
+      }
+
+      const embed = new EmbedBuilder();
+      let hasEmbed = false;
+      if (title) { embed.setTitle(title); hasEmbed = true; }
+      if (description) { embed.setDescription(description); hasEmbed = true; }
+      if (footer) { embed.setFooter({ text: footer }); hasEmbed = true; }
+
+      if (colorInput) {
+        const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
+        if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+          return interaction.reply({
+            content: "Ungültige Farbe. Bitte nutze einen Hex-Code wie **#2ECC71**.",
+            ephemeral: true
+          });
+        }
+        embed.setColor(parseInt(normalized, 16));
+        hasEmbed = true;
+      }
+
+      const payload = {};
+      if (plainText) payload.content = plainText;
+      if (hasEmbed) payload.embeds = [embed];
+
+      try {
+        await recipient.send(payload);
+      } catch (error) {
+        return interaction.reply({
+          content: `Die Direktnachricht an **${recipient.tag}** konnte nicht gesendet werden. Möglicherweise sind DMs deaktiviert oder der Bot wurde blockiert.`,
+          ephemeral: true
+        });
+      }
+
+      return interaction.reply({
+        content: `Die Direktnachricht wurde an **${recipient.tag}** gesendet. Der Command und Empfänger wurden im Log-Kanal protokolliert.`,
+        ephemeral: true
+      });
+    }
 
     if (interaction.commandName === "embed") {
       if (!hasCommandAccess(interaction, "embed")) {
