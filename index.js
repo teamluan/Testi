@@ -242,10 +242,11 @@ function setupPanel() {
     new ButtonBuilder().setCustomId("setup:menu:moderation").setLabel("Moderation").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("setup:menu:server").setLabel("Server").setStyle(ButtonStyle.Secondary)
   );
-  const imageRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("setup:menu:welcome_leave").setLabel("Willkommen & Verlassen").setStyle(ButtonStyle.Success)
+  const memberMessagesRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("setup:menu:welcome").setLabel("Willkommen bearbeiten").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId("setup:menu:leave").setLabel("Verlassen bearbeiten").setStyle(ButtonStyle.Secondary)
   );
-  return { embeds: [embed], components: [row, imageRow], ephemeral: true };
+  return { embeds: [embed], components: [row, memberMessagesRow], ephemeral: true };
 }
 
 function setupSubmenu(title, description, buttons) {
@@ -583,6 +584,21 @@ client.on(Events.InteractionCreate, async interaction => {
             make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
           ]));
         }
+        if (section === "welcome" || section === "leave") {
+          const type = section;
+          const buttons = [
+            make("setup:welcome_leave_channel:" + type, "Kanal auswählen"),
+            make("setup:welcome_leave_text:" + type, "Nachricht bearbeiten", ButtonStyle.Secondary),
+            make("setup:welcome_leave_image:" + type, "Bild hinzufügen", ButtonStyle.Secondary),
+            make("setup:welcome_leave_remove:" + type, "Nachricht entfernen", ButtonStyle.Danger)
+          ];
+          return interaction.update(setupSubmenu(
+            type === "welcome" ? "Willkommensnachricht bearbeiten" : "Verlassensnachricht bearbeiten",
+            "Hier kannst du den Kanal auswählen, den Nachrichtentext mit [User] bearbeiten, ein Bild hinzufügen oder die Nachricht deaktivieren.",
+            buttons
+          ));
+        }
+        // Alter Menüpunkt bleibt als Rückwärtskompatibilität erhalten.
         if (section === "welcome_leave") {
           return interaction.update(setupSubmenu("Willkommen & Verlassen", "Wähle aus, ob du die Willkommens- oder Verlassensnachricht bearbeiten möchtest.", [
             new ButtonBuilder().setCustomId("setup:welcome_leave:welcome").setLabel("Willkommensnachricht").setStyle(ButtonStyle.Success),
