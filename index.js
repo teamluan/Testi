@@ -2,7 +2,6 @@ require("dotenv").config();
 
 const fs = require("node:fs");
 const path = require("node:path");
-const http = require("node:http");
 const crypto = require("node:crypto");
 const {
   Client,
@@ -48,157 +47,6 @@ try {
 
 function saveConfig() {
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(serverConfig, null, 2), "utf8");
-}
-
-// OAuth2-Verifizierung: Nutzer müssen Discord ausdrücklich die scopes identify und
-// guilds.join erlauben. Der Bot kann nur Server beitreten lassen, auf denen er selbst ist.
-const oauthStates = new Map();
-const setupRoleDrafts = new Map();
-let oauthServerStarted = false;
-
-function createVerificationOAuthUrl(guildId, roleId) {
-  if (!client.user?.id || !process.env.DISCORD_CLIENT_SECRET || !process.env.OAUTH_REDIRECT_URI) return null;
-  const callback = new URL(process.env.OAUTH_REDIRECT_URI);
-  callback.pathname = `${callback.pathname.endsWith("/") ? callback.pathname.slice(0, -1) : callback.pathname}/start`;
-  callback.search = "";
-  callback.searchParams.set("guildId", guildId);
-  callback.searchParams.set("roleId", roleId);
-  return callback.toString();
-}
-
-function buildDiscordOAuthUrl(state) {
-  const url = new URL("https://discord.com/oauth2/authorize");
-  url.searchParams.set("client_id", client.user.id);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("redirect_uri", process.env.OAUTH_REDIRECT_URI);
-  url.searchParams.set("scope", "identify guilds.join");
-  url.searchParams.set("state", state);
-  url.searchParams.set("prompt", "consent");
-  return url.toString();
-}
-
-function oauthHtml(title, message) {
-  const safeTitle = String(title).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const safeMessage = String(message).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-  return `<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><body style="font-family:Arial,sans-serif;max-width:620px;margin:12vh auto;padding:24px;line-height:1.6"><h1>${safeTitle}</h1><p>${safeMessage}</p><p>Du kannst dieses Fenster jetzt schließen und zu Discord zurückkehren.</p></body></html>`;
-}
-
-function startOAuthServer() {
-  if (oauthServerStarted) return;
-  if (!process.env.DISCORD_CLIENT_SECRET || !process.env.OAUTH_REDIRECT_URI) {
-    console.warn("OAuth-Verifizierung nicht aktiv: DISCORD_CLIENT_SECRET und OAUTH_REDIRECT_URI müssen gesetzt sein.");
-    return;
-  }
-
-  let redirectUrl;
-  try {
-    redirectUrl = new URL(process.env.OAUTH_REDIRECT_URI);
-    if (redirectUrl.protocol !== "https:" && redirectUrl.hostname !== "localhost") {
-      throw new Error("Die OAuth-Weiterleitungsadresse muss HTTPS verwenden.");
-    }
-  } catch (error) {
-    console.error("Ungültige OAUTH_REDIRECT_URI:", error.message);
-    return;
-  }
-
-  const server = http.createServer(async (req, res) => {
-    const requestUrl = new URL(req.url, "http://localhost");
-    const startPath = `${redirectUrl.pathname.endsWith("/") ? redirectUrl.pathname.slice(0, -1) : redirectUrl.pathname}/start`;
-    if (req.method === "GET" && requestUrl.pathname === startPath) {
-      const guildId = requestUrl.searchParams.get("guildId");
-      const roleId = requestUrl.searchParams.get("roleId");
-      const guildConfig = guildId ? getGuildConfig(guildId).verification : null;
-      if (!guildId || !roleId || guildConfig?.roleId !== roleId || !client.guilds.cache.has(guildId)) {
-        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-        return res.end(oauthHtml("Ungültiger Verifizierungslink", "Die Server-Verifizierung ist nicht mehr verfügbar. Bitte nutze den aktuellen Link im Discord-Server."));
-      }
-      const state = crypto.randomBytes(24).toString("hex");
-      oauthStates.set(state, { guildId, roleId, createdAt: Date.now() });
-      res.writeHead(302, { Location: buildDiscordOAuthUrl(state) });
-      return res.end();
-    }
-
-    if (requestUrl.pathname !== redirectUrl.pathname || req.method !== "GET") {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-      return res.end("Nicht gefunden.");
-    }
-
-    const state = requestUrl.searchParams.get("state");
-    const code = requestUrl.searchParams.get("code");
-    const pending = state ? oauthStates.get(state) : null;
-    if (state) oauthStates.delete(state);
-
-    if (!pending || Date.now() - pending.createdAt > 10 * 60 * 1000) {
-      res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-      return res.end(oauthHtml("Verifizierung fehlgeschlagen", "Der Verifizierungslink ist ungültig oder abgelaufen. Bitte starte die Verifizierung erneut in Discord."));
-    }
-    if (requestUrl.searchParams.get("error") || !code) {
-      res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-      return res.end(oauthHtml("Verifizierung abgebrochen", "Du hast die Discord-Verbindung nicht bestätigt. Kehre zu Discord zurück und versuche es erneut."));
-    }
-
-    try {
-      const tokenResponse = await fetch("https://discord.com/api/v10/oauth2/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          client_id: client.user.id,
-          client_secret: process.env.DISCORD_CLIENT_SECRET,
-          grant_type: "authorization_code",
-          code,
-          redirect_uri: process.env.OAUTH_REDIRECT_URI
-        })
-      });
-      const tokenData = await tokenResponse.json();
-      if (!tokenResponse.ok || !tokenData.access_token) {
-        throw new Error(tokenData.error_description || tokenData.message || "OAuth-Token konnte nicht abgerufen werden.");
-      }
-
-      const userResponse = await fetch("https://discord.com/api/v10/users/@me", {
-        headers: { Authorization: `Bearer ${tokenData.access_token}` }
-      });
-      const userData = await userResponse.json();
-      if (!userResponse.ok || !userData.id) throw new Error("Discord-Benutzerkonto konnte nicht bestätigt werden.");
-
-      const guild = await client.guilds.fetch(pending.guildId);
-      const role = await guild.roles.fetch(pending.roleId);
-      const botMember = await guild.members.fetchMe();
-      if (!role || !botMember.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= botMember.roles.highest.position) {
-        throw new Error("Die Verifizierungsrolle kann vom Bot nicht vergeben werden. Prüfe Rollen verwalten und die Rollen-Hierarchie.");
-      }
-
-      const joinResponse = await fetch(`https://discord.com/api/v10/guilds/${pending.guildId}/members/${userData.id}`, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bot ${token}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ access_token: tokenData.access_token })
-      });
-      if (![201, 204].includes(joinResponse.status)) {
-        const errorBody = await joinResponse.text();
-        throw new Error(`Discord konnte das Mitglied nicht zum Server hinzufügen (HTTP ${joinResponse.status}): ${errorBody.slice(0, 300)}`);
-      }
-
-      const member = await guild.members.fetch(userData.id);
-      if (!member.roles.cache.has(role.id)) await member.roles.add(role, "Discord-OAuth-Verifizierung abgeschlossen.");
-
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(oauthHtml("Erfolgreich verifiziert", `Dein Discord-Konto wurde verbunden. Du bist dem Server „${guild.name}“ beigetreten bzw. wurdest dort bestätigt und hast die Rolle „${role.name}“ erhalten.`));
-      await sendLog(guild, logEmbed("Mitglied verifiziert", `**Discord-Konto:** ${userData.username || userData.id} (${userData.id})\n**Rolle:** ${role.name}\n**Methode:** Discord OAuth2`, 0x2ECC71), "verification");
-    } catch (error) {
-      console.error("OAuth-Verifizierung fehlgeschlagen:", error.message || error);
-      res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(oauthHtml("Verifizierung fehlgeschlagen", error.message || "Ein unbekannter Fehler ist aufgetreten. Bitte informiere das Serverteam."));
-    }
-  });
-
-  const port = Number(process.env.PORT || 3000);
-  server.listen(port, "0.0.0.0", () => {
-    oauthServerStarted = true;
-    console.log(`Discord-OAuth-Callback läuft auf Port ${port}.`);
-  });
-  server.on("error", error => console.error("OAuth-Webserver-Fehler:", error.message || error));
 }
 
 function getGuildConfig(guildId) {
@@ -495,7 +343,6 @@ async function registerGuildCommands(guild, applicationId) {
 
 client.once(Events.ClientReady, async readyClient => {
   console.log(`Eingeloggt als ${readyClient.user.tag}`);
-  startOAuthServer();
   await checkExpiredTimeouts();
   setInterval(() => checkExpiredTimeouts().catch(error => console.error("Timeout-Prüfung fehlgeschlagen:", error)), 30000);
 
@@ -599,8 +446,79 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= interaction.guild.members.me.roles.highest.position) {
         return interaction.reply({ content: "Der Bot kann diese Rolle nicht vergeben. Bitte prüfe **Rollen verwalten** und die Rollen-Hierarchie.", ephemeral: true });
       }
-      await member.roles.add(role, "Mitglied hat die Verifizierung abgeschlossen.");
-      return interaction.reply({ content: `Du wurdest erfolgreich verifiziert und hast die Rolle **${role.name}** erhalten.`, ephemeral: true });
+
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const code = Array.from({ length: 10 }, () => alphabet[crypto.randomInt(0, alphabet.length)]).join("");
+      verificationChallenges.set(`${interaction.guildId}:${interaction.user.id}`, {
+        code,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+        attempts: 0
+      });
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("verify:enter").setLabel("Code eingeben").setStyle(ButtonStyle.Success)
+      );
+      return interaction.reply({
+        content: `**Dein zufälliger Verifizierungscode:**\n\n# ${code}\n\nGib diesen 10-stelligen Code über „Code eingeben“ ein. Er ist 5 Minuten gültig.`,
+        components: [row],
+        ephemeral: true
+      });
+    }
+
+    if (interaction.isButton() && interaction.customId === "verify:enter") {
+      if (!interaction.guild) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
+      const key = `${interaction.guildId}:${interaction.user.id}`;
+      const challenge = verificationChallenges.get(key);
+      if (!challenge || challenge.expiresAt <= Date.now()) {
+        verificationChallenges.delete(key);
+        return interaction.reply({ content: "Dein Code ist abgelaufen. Klicke erneut auf „Verifizieren“, um einen neuen Code zu erhalten.", ephemeral: true });
+      }
+      const modal = new ModalBuilder().setCustomId("verify:submit").setTitle("Verifizierung");
+      const input = new TextInputBuilder()
+        .setCustomId("code")
+        .setLabel("Gib den 10-stelligen Code ein")
+        .setStyle(TextInputStyle.Short)
+        .setMinLength(10)
+        .setMaxLength(10)
+        .setRequired(true);
+      modal.addComponents(new ActionRowBuilder().addComponents(input));
+      return interaction.showModal(modal);
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId === "verify:submit") {
+      if (!interaction.guild) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
+      const key = `${interaction.guildId}:${interaction.user.id}`;
+      const challenge = verificationChallenges.get(key);
+      if (!challenge || challenge.expiresAt <= Date.now()) {
+        verificationChallenges.delete(key);
+        return interaction.reply({ content: "Dein Code ist abgelaufen. Klicke erneut auf „Verifizieren“, um einen neuen Code zu erhalten.", ephemeral: true });
+      }
+
+      const enteredCode = interaction.fields.getTextInputValue("code").trim().toUpperCase();
+      if (enteredCode !== challenge.code) {
+        challenge.attempts += 1;
+        if (challenge.attempts >= 5) {
+          verificationChallenges.delete(key);
+          return interaction.reply({ content: "Der Code war 5-mal falsch. Bitte starte die Verifizierung erneut, um einen neuen Code zu erhalten.", ephemeral: true });
+        }
+        return interaction.reply({ content: `Der Code ist leider falsch. Du hast noch ${5 - challenge.attempts} Versuch(e). Starte die Eingabe über den Button erneut.`, ephemeral: true });
+      }
+
+      const config = getGuildConfig(interaction.guildId).verification;
+      const role = config.roleId ? await interaction.guild.roles.fetch(config.roleId).catch(() => null) : null;
+      if (!role) {
+        verificationChallenges.delete(key);
+        return interaction.reply({ content: "Die Verifizierungsrolle wurde nicht gefunden. Bitte informiere das Serverteam.", ephemeral: true });
+      }
+      const botMember = await interaction.guild.members.fetchMe();
+      if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= botMember.roles.highest.position) {
+        return interaction.reply({ content: "Der Bot kann diese Rolle nicht vergeben. Bitte prüfe **Rollen verwalten** und die Rollen-Hierarchie.", ephemeral: true });
+      }
+
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+      if (!member.roles.cache.has(role.id)) await member.roles.add(role, "10-stelliger Verifizierungscode korrekt eingegeben.");
+      verificationChallenges.delete(key);
+      await sendLog(interaction.guild, logEmbed("Mitglied verifiziert", `**Mitglied:** ${interaction.user.tag} (${interaction.user.id})\n**Rolle:** ${role.name}\n**Methode:** Zufälliger 10-stelliger Code`, 0x2ECC71), "verification");
+      return interaction.reply({ content: `Erfolgreich verifiziert! Du hast die Rolle **${role.name}** erhalten.`, ephemeral: true });
     }
 
     if (interaction.isButton() && interaction.customId.startsWith("setup:")) {
@@ -781,16 +699,13 @@ client.on(Events.InteractionCreate, async interaction => {
           return interaction.reply({ content: "Der gespeicherte Verifizierungskanal ist nicht verfügbar oder der Bot kann dort nicht schreiben.", ephemeral: true });
         }
         if (!role) return interaction.reply({ content: "Die gespeicherte Verifizierungsrolle existiert nicht mehr. Wähle sie erneut aus.", ephemeral: true });
-        const verifyEmbed = new EmbedBuilder().setColor(0x2ECC71).setTitle("Server-Verifizierung").setDescription(config.message || "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten.").setFooter({ text: interaction.guild.name });
-        const oauthUrl = createVerificationOAuthUrl(interaction.guildId, role.id);
-        if (!oauthUrl) {
-          return interaction.reply({
-            content: "Die Discord-Konto-Verifizierung ist noch nicht vollständig eingerichtet. Hinterlege in KataBump zusätzlich **DISCORD_CLIENT_SECRET** und **OAUTH_REDIRECT_URI** und trage dieselbe Redirect-URL im Discord Developer Portal unter OAuth2 ein.",
-            ephemeral: true
-          });
-        }
+        const verifyEmbed = new EmbedBuilder()
+          .setColor(0x2ECC71)
+          .setTitle("Server-Verifizierung")
+          .setDescription(`${config.message || "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten."}\n\nDu erhältst einen zufälligen 10-stelligen Code aus Buchstaben und Zahlen. Gib ihn anschließend ein, um deine Rolle zu erhalten.`)
+          .setFooter({ text: interaction.guild.name });
         const verifyButton = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setLabel("Mit Discord verbinden & verifizieren").setStyle(ButtonStyle.Link).setURL(oauthUrl)
+          new ButtonBuilder().setCustomId("verify:claim").setLabel("Verifizieren").setStyle(ButtonStyle.Success)
         );
         await channel.send({ embeds: [verifyEmbed], components: [verifyButton] });
         return interaction.reply({ content: `Die Verifizierungsnachricht wurde in ${channel} veröffentlicht. Rolle: **${role.name}**.`, ephemeral: true });
