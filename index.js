@@ -401,11 +401,11 @@ async function sendWelcomeLeaveMessage(member, type) {
     const content = (config.message || fallback).replace(/\[User\]/gi, member.toString());
     const embed = new EmbedBuilder()
       .setColor(type === "welcome" ? 0x2ECC71 : 0xE67E22)
-      .setDescription(content)
       .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
       .setTimestamp();
     if (config.imageUrl) embed.setImage(config.imageUrl);
-    await channel.send({ embeds: [embed], allowedMentions: { users: [member.id], parse: [] } });
+    // Nachrichtentext außerhalb des Embeds, damit [User] zuverlässig als Ping ausgelöst wird.
+    await channel.send({ content, embeds: [embed], allowedMentions: { users: [member.id], parse: [] } });
   } catch (error) {
     console.error("Willkommens-/Verlassensnachricht konnte nicht gesendet werden:", error.message || error);
   }
