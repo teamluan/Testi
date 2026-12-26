@@ -398,14 +398,16 @@ async function sendWelcomeLeaveMessage(member, type) {
     const channel = await member.guild.channels.fetch(config.channelId).catch(() => null);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return;
     const fallback = type === "welcome" ? "Willkommen [User] auf unserem Server!" : "[User] hat den Server verlassen.";
-    const content = (config.message || fallback).replace(/\[User\]/gi, member.toString());
+    // Der eigentliche Nachrichtentext steht im Embed; [User] wird dort als Name angezeigt.
+    const embedText = (config.message || fallback).replace(/\[User\]/gi, member.displayName);
     const embed = new EmbedBuilder()
       .setColor(type === "welcome" ? 0x2ECC71 : 0xE67E22)
+      .setDescription(embedText)
       .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
       .setTimestamp();
     if (config.imageUrl) embed.setImage(config.imageUrl);
-    // Nachrichtentext außerhalb des Embeds, damit [User] zuverlässig als Ping ausgelöst wird.
-    await channel.send({ content, embeds: [embed], allowedMentions: { users: [member.id], parse: [] } });
+    // Nur der Ping steht außerhalb des Embeds.
+    await channel.send({ content: member.toString(), embeds: [embed], allowedMentions: { users: [member.id], parse: [] } });
   } catch (error) {
     console.error("Willkommens-/Verlassensnachricht konnte nicht gesendet werden:", error.message || error);
   }
