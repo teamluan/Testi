@@ -438,18 +438,17 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.isButton() && interaction.customId === "verify:claim") {
-      if (!interaction.guild || !interaction.member) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
-      const config = getGuildConfig(interaction.guildId).verification;
-      if (!config.roleId) return interaction.reply({ content: "Die Verifizierung wurde noch nicht eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
-      const role = await interaction.guild.roles.fetch(config.roleId).catch(() => null);
-      if (!role) return interaction.reply({ content: "Die Verifizierungsrolle existiert nicht mehr. Bitte informiere das Serverteam.", ephemeral: true });
-      const member = await interaction.guild.members.fetch(interaction.user.id);
-      if (member.roles.cache.has(role.id)) return interaction.reply({ content: "Du bist bereits verifiziert.", ephemeral: true });
-      const botMember = await interaction.guild.members.fetchMe();
-      if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= botMember.roles.highest.position) {
-        return interaction.reply({ content: "Der Bot kann diese Rolle nicht vergeben. Bitte prüfe **Rollen verwalten** und die Rollen-Hierarchie.", ephemeral: true });
+      if (!interaction.guild || !interaction.member) {
+        return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
       }
 
+      const config = getGuildConfig(interaction.guildId).verification;
+      if (!config.roleId) {
+        return interaction.reply({ content: "Die Verifizierung wurde noch nicht eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
+      }
+
+      // Das Modal muss sofort geöffnet werden: Discord erlaubt dafür nur ein kurzes Antwortfenster.
+      // Rollen- und Mitgliederabfragen erfolgen deshalb erst nach dem Absenden.
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const code = Array.from({ length: 10 }, () => alphabet[crypto.randomInt(0, alphabet.length)]).join("");
       verificationChallenges.set(`${interaction.guildId}:${interaction.user.id}`, {
