@@ -15,6 +15,8 @@ const {
   ButtonBuilder,
   ButtonStyle,
   RoleSelectMenuBuilder,
+  ChannelSelectMenuBuilder,
+  AuditLogEvent,
   PermissionFlagsBits
 } = require("discord.js");
 
@@ -25,7 +27,7 @@ if (!token || !token.trim()) {
   process.exit(1);
 }
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
 const CONFIG_PATH = path.join(__dirname, "server-config.json");
 
 // Pro Server gespeicherte Einstellungen. Die Datei wird automatisch angelegt.
@@ -53,6 +55,28 @@ function isServerAdmin(interaction) {
   return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
 }
 
+async function sendLog(guild, embed) {
+  if (!guild) return;
+  const channelId = getGuildConfig(guild.id).logChannelId;
+  if (!channelId) return;
+  try {
+    const channel = await guild.channels.fetch(channelId);
+    if (channel && channel.isTextBased() && channel.isSendable()) {
+      await channel.send({ embeds: [embed] });
+    }
+  } catch (error) {
+    console.error("Log-Nachricht konnte nicht gesendet werden:", error.message || error);
+  }
+}
+
+function logEmbed(title, description, color = 0x5865F2) {
+  return new EmbedBuilder()
+    .setColor(color)
+    .setTitle(title)
+    .setDescription(description)
+    .setTimestamp();
+}
+
 function hasCommandAccess(interaction, commandName) {
   if (isServerAdmin(interaction)) return true;
   const allowedRoles = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
@@ -73,6 +97,7 @@ function setupPanel() {
       "Hier kannst du die Einstellungen deines Servers verwalten.\n\n" +
       "**Befehlsrechte:** Lege fest, welche Rollen einen Befehl verwenden dürfen. " +
       "Server-Administratoren behalten immer Zugriff.\n\n" +
+      "**Log-Kanal:** Protokolliert Command-Nutzung und erkannte Kicks durch den Bot.\n\n" +
       "**Aktuell:** /embed"
     )
     .setFooter({ text: "Die Einstellungen werden dauerhaft gespeichert." });
@@ -85,7 +110,15 @@ function setupPanel() {
     new ButtonBuilder()
       .setCustomId("setup:reset_embed")
       .setLabel("/embed – Rechte zurücksetzen")
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId("setup:set_log_channel")
+      .setLabel("Log-Kanal festlegen")
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId("setup:remove_log_channel")
+      .setLabel("Log-Kanal entfernen")
+      .setStyle(ButtonStyle.Danger)
   );
 
   return { embeds: [embed], components: [row], ephemeral: true };
@@ -125,6 +158,31 @@ client.once(Events.ClientReady, async readyClient => {
 
 client.on(Events.Error, error => console.error("Discord-Client-Fehler:", error));
 process.on("unhandledRejection", error => console.error("Nicht behandelter Fehler:", error));
+
+// Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
+// Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
+client.on(Events.GuildMemberRemove, async member => {
+  try {
+    const logs = await member.guild.fetchAuditLogs({
+      type: AuditLogEvent.MemberKick,
+      limit: 5
+    });
+    const entry = logs.entries.find(item =>
+      item.target?.id === member.id &&
+      item.executor?.id === client.user.id &&
+      Date.now() - item.createdTimestamp < 15000
+    );
+    if (!entry) return;
+
+    await sendLog(member.guild, logEmbed(
+      "Mitglied durch Bot gekickt",
+      `**Mitglied:** ${member.user.tag} (${member.id})\n**Ausgeführt durch:** ${entry.executor.tag}\n**Grund:** ${entry.reason || "Kein Grund angegeben"}`,
+      0xE74C3C
+    ));
+  } catch (error) {
+    console.error("Kick-Audit-Log konnte nicht geprüft werden:", error.message || error);
+  }
+});
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
@@ -166,6 +224,44 @@ client.on(Events.InteractionCreate, async interaction => {
           ephemeral: true
         });
       }
+
+      if (interaction.customId === "setup:set_log_channel") {
+        const menu = new ChannelSelectMenuBuilder()
+          .setCustomId("setup:log_channel")
+          .setPlaceholder("Textkanal für Bot-Logs auswählen")
+          .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+          .setMinValues(1)
+          .setMaxValues(1);
+        return interaction.reply({
+          content: "Wähle den Kanal aus, in den die Bot-Protokolle gesendet werden sollen.",
+          components: [new ActionRowBuilder().addComponents(menu)],
+          ephemeral: true
+        });
+      }
+
+      if (interaction.customId === "setup:remove_log_channel") {
+        delete getGuildConfig(interaction.guildId).logChannelId;
+        saveConfig();
+        return interaction.reply({
+          content: "Der Log-Kanal wurde entfernt. Es werden keine Logs mehr in Discord gesendet.",
+          ephemeral: true
+        });
+      }
+    }
+
+    if (interaction.isChannelSelectMenu() && interaction.customId === "setup:log_channel") {
+      if (!interaction.guild || !isServerAdmin(interaction)) {
+        return interaction.reply({ content: "Nur Server-Administratoren dürfen den Log-Kanal ändern.", ephemeral: true });
+      }
+      getGuildConfig(interaction.guildId).logChannelId = interaction.values[0];
+      saveConfig();
+      const selectedChannel = interaction.guild.channels.cache.get(interaction.values[0]);
+      await interaction.update({
+        content: `Der Log-Kanal wurde gespeichert: ${selectedChannel || "<#"+interaction.values[0]+">"}\nAb jetzt werden Command-Nutzungen und erkannte Kicks durch den Bot dort protokolliert.`,
+        components: []
+      });
+      await sendLog(interaction.guild, logEmbed("Log-System aktiviert", `Der Log-Kanal wurde von ${interaction.user} eingerichtet.`, 0x2ECC71));
+      return;
     }
 
     if (interaction.isRoleSelectMenu() && interaction.customId === "setup:roles:embed") {
@@ -187,6 +283,13 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (!interaction.isChatInputCommand()) return;
+
+    // Jeden verwendeten Slash-Command protokollieren, auch wenn die Person keine Befugnis hat.
+    await sendLog(interaction.guild, logEmbed(
+      "Slash-Command verwendet",
+      `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}`,
+      0x3498DB
+    ));
 
     if (interaction.commandName === "embed") {
       if (!hasCommandAccess(interaction, "embed")) {
