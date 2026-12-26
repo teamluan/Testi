@@ -50,6 +50,7 @@ function saveConfig() {
 
 function getGuildConfig(guildId) {
   if (!serverConfig[guildId]) serverConfig[guildId] = { commandRoles: {} };
+  if (!serverConfig[guildId].verification) serverConfig[guildId].verification = { message: "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten." };
   if (!serverConfig[guildId].commandRoles) serverConfig[guildId].commandRoles = {};
   if (!serverConfig[guildId].moderationMessages) serverConfig[guildId].moderationMessages = {};
   return serverConfig[guildId];
@@ -225,7 +226,14 @@ function setupPanel() {
     new ButtonBuilder().setCustomId("setup:invite_url").setLabel("Server-Einladungslink setzen").setStyle(ButtonStyle.Secondary)
   );
 
-  return { embeds: [embed], components: [row, row2], ephemeral: true };
+  const row3 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("setup:verification_role").setLabel("Verifizierungsrolle wählen").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("setup:verification_channel").setLabel("Verifizierungskanal wählen").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("setup:verification_text").setLabel("Text bearbeiten").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("setup:verification_publish").setLabel("Nachricht veröffentlichen").setStyle(ButtonStyle.Success)
+  );
+
+  return { embeds: [embed], components: [row, row2, row3], ephemeral: true };
 }
 
 const commands = [
@@ -409,6 +417,21 @@ client.on(Events.InteractionCreate, async interaction => {
       return interaction.reply(setupPanel());
     }
 
+    if (interaction.isButton() && interaction.customId === "verify:claim") {
+      if (!interaction.guild || !interaction.member) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
+      const config = getGuildConfig(interaction.guildId).verification;
+      if (!config.roleId) return interaction.reply({ content: "Die Verifizierung wurde noch nicht eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
+      const role = interaction.guild.roles.cache.get(config.roleId);
+      if (!role) return interaction.reply({ content: "Die Verifizierungsrolle existiert nicht mehr. Bitte informiere das Serverteam.", ephemeral: true });
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+      if (member.roles.cache.has(role.id)) return interaction.reply({ content: "Du bist bereits verifiziert.", ephemeral: true });
+      if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= interaction.guild.members.me.roles.highest.position) {
+        return interaction.reply({ content: "Der Bot kann diese Rolle nicht vergeben. Bitte prüfe **Rollen verwalten** und die Rollen-Hierarchie.", ephemeral: true });
+      }
+      await member.roles.add(role, "Mitglied hat die Verifizierung abgeschlossen.");
+      return interaction.reply({ content: `Du wurdest erfolgreich verifiziert und hast die Rolle **${role.name}** erhalten.`, ephemeral: true });
+    }
+
     if (interaction.isButton() && interaction.customId.startsWith("setup:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
@@ -457,6 +480,55 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
 
+      if (interaction.customId === "setup:verification_role") {
+        const menu = new RoleSelectMenuBuilder()
+          .setCustomId("setup:verification_role_select")
+          .setPlaceholder("Rolle auswählen, die verifizierte Mitglieder erhalten")
+          .setMinValues(1)
+          .setMaxValues(1);
+        return interaction.reply({
+          content: "Wähle die Rolle aus, die Mitglieder nach erfolgreicher Verifizierung erhalten. Der Bot benötigt **Rollen verwalten** und seine höchste Rolle muss über der Verifizierungsrolle stehen.",
+          components: [new ActionRowBuilder().addComponents(menu)],
+          ephemeral: true
+        });
+      }
+      if (interaction.customId === "setup:verification_channel") {
+        const menu = new ChannelSelectMenuBuilder()
+          .setCustomId("setup:verification_channel_select")
+          .setPlaceholder("Verifizierungskanal auswählen")
+          .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+          .setMinValues(1)
+          .setMaxValues(1);
+        return interaction.reply({
+          content: "Wähle den Kanal, in dem die Verifizierungsnachricht erscheinen soll.",
+          components: [new ActionRowBuilder().addComponents(menu)],
+          ephemeral: true
+        });
+      }
+      if (interaction.customId === "setup:verification_text") {
+        const config = getGuildConfig(interaction.guildId).verification;
+        const modal = new ModalBuilder().setCustomId("setup:verification_text_modal").setTitle("Verifizierungstext bearbeiten");
+        const input = new TextInputBuilder().setCustomId("message").setLabel("Text der Verifizierungsnachricht").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(3500).setValue((config.message || "").slice(0, 3500));
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal);
+      }
+      if (interaction.customId === "setup:verification_publish") {
+        const config = getGuildConfig(interaction.guildId).verification;
+        if (!config.roleId || !config.channelId) {
+          return interaction.reply({ content: "Bitte wähle zuerst eine Verifizierungsrolle und einen Verifizierungskanal aus.", ephemeral: true });
+        }
+        const channel = await interaction.guild.channels.fetch(config.channelId).catch(() => null);
+        const role = interaction.guild.roles.cache.get(config.roleId);
+        if (!channel || !channel.isTextBased() || !channel.isSendable()) {
+          return interaction.reply({ content: "Der gespeicherte Verifizierungskanal ist nicht verfügbar oder der Bot kann dort nicht schreiben.", ephemeral: true });
+        }
+        if (!role) return interaction.reply({ content: "Die gespeicherte Verifizierungsrolle existiert nicht mehr. Wähle sie erneut aus.", ephemeral: true });
+        const verifyEmbed = new EmbedBuilder().setColor(0x2ECC71).setTitle("Server-Verifizierung").setDescription(config.message || "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten.").setFooter({ text: interaction.guild.name });
+        const verifyButton = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("verify:claim").setLabel("Jetzt verifizieren").setStyle(ButtonStyle.Success));
+        await channel.send({ embeds: [verifyEmbed], components: [verifyButton] });
+        return interaction.reply({ content: `Die Verifizierungsnachricht wurde in ${channel} veröffentlicht. Rolle: **${role.name}**.`, ephemeral: true });
+      }
+
       if (interaction.customId === "setup:moderation_templates") {
         const config = getGuildConfig(interaction.guildId);
         const modal = new ModalBuilder().setCustomId("setup:moderation_templates_modal").setTitle("Moderations-DM-Texte bearbeiten");
@@ -483,6 +555,12 @@ client.on(Events.InteractionCreate, async interaction => {
       }
     }
 
+    if (interaction.isModalSubmit() && interaction.customId === "setup:verification_text_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      getGuildConfig(interaction.guildId).verification.message = interaction.fields.getTextInputValue("message");
+      saveConfig();
+      return interaction.reply({ content: "Der Verifizierungstext wurde gespeichert. Veröffentliche die Nachricht erneut, damit die Änderung sichtbar wird.", ephemeral: true });
+    }
     if (interaction.isModalSubmit() && interaction.customId === "setup:moderation_templates_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       const config = getGuildConfig(interaction.guildId);
@@ -499,6 +577,14 @@ client.on(Events.InteractionCreate, async interaction => {
       saveConfig();
       return interaction.reply({ content: invite ? "Einladungslink gespeichert." : "Einladungslink entfernt.", ephemeral: true });
     }
+    if (interaction.isChannelSelectMenu() && interaction.customId === "setup:verification_channel_select") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      getGuildConfig(interaction.guildId).verification.channelId = interaction.values[0];
+      saveConfig();
+      const channel = interaction.guild.channels.cache.get(interaction.values[0]);
+      return interaction.update({ content: `Verifizierungskanal gespeichert: ${channel || `<#${interaction.values[0]}>`}. Klicke anschließend in /setup auf „Nachricht veröffentlichen“.`, components: [] });
+    }
+
     if (interaction.isChannelSelectMenu() && interaction.customId === "setup:log_channel") {
       if (!interaction.guild || !isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen den Log-Kanal ändern.", ephemeral: true });
@@ -512,6 +598,16 @@ client.on(Events.InteractionCreate, async interaction => {
       });
       await sendLog(interaction.guild, logEmbed("Log-System aktiviert", `Der Log-Kanal wurde von ${interaction.user} eingerichtet.`, 0x2ECC71));
       return;
+    }
+
+    if (interaction.isRoleSelectMenu() && interaction.customId === "setup:verification_role_select") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const roleId = interaction.values[0];
+      const role = interaction.guild.roles.cache.get(roleId);
+      if (!role) return interaction.reply({ content: "Diese Rolle wurde nicht gefunden.", ephemeral: true });
+      getGuildConfig(interaction.guildId).verification.roleId = roleId;
+      saveConfig();
+      return interaction.update({ content: `Verifizierungsrolle gespeichert: **${role.name}**. Der Bot benötigt „Rollen verwalten“ und muss in der Rollenliste über dieser Rolle stehen.`, components: [] });
     }
 
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:roles:")) {
