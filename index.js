@@ -105,7 +105,7 @@ function moderationTemplate(guild, key) {
   return getGuildConfig(guild.id).moderationMessages[key] || DEFAULT_MODERATION_MESSAGES[key];
 }
 function fillModerationTemplate(template, values) {
-  return template.replace(/\\{(user|server|grund|dauer|ende|invite|status)\\}/g, (_, key) => String(values[key] ?? "Nicht angegeben"));
+  return template.replace(/\{(user|server|grund|dauer|ende|invite|status)\}/g, (_, key) => String(values[key] ?? "Nicht angegeben"));
 }
 async function sendModerationDM(user, guild, key, values = {}) {
   const invite = values.invite || getGuildConfig(guild.id).inviteUrl || "Kein Einladungslink hinterlegt";
