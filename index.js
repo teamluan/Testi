@@ -1,5 +1,7 @@
 require("dotenv").config();
 
+const fs = require("node:fs");
+const path = require("node:path");
 const {
   Client,
   GatewayIntentBits,
@@ -8,7 +10,12 @@ const {
   SlashCommandBuilder,
   REST,
   Routes,
-  ChannelType
+  ChannelType,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  RoleSelectMenuBuilder,
+  PermissionFlagsBits
 } = require("discord.js");
 
 const token = process.env.DISCORD_TOKEN;
@@ -19,6 +26,66 @@ if (!token || !token.trim()) {
 }
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const CONFIG_PATH = path.join(__dirname, "server-config.json");
+
+// Pro Server gespeicherte Einstellungen. Die Datei wird automatisch angelegt.
+let serverConfig = {};
+try {
+  if (fs.existsSync(CONFIG_PATH)) {
+    serverConfig = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+  }
+} catch (error) {
+  console.error("server-config.json konnte nicht gelesen werden:", error.message);
+  serverConfig = {};
+}
+
+function saveConfig() {
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(serverConfig, null, 2), "utf8");
+}
+
+function getGuildConfig(guildId) {
+  if (!serverConfig[guildId]) serverConfig[guildId] = { commandRoles: {} };
+  if (!serverConfig[guildId].commandRoles) serverConfig[guildId].commandRoles = {};
+  return serverConfig[guildId];
+}
+
+function isServerAdmin(member) {
+  return member.permissions.has(PermissionFlagsBits.Administrator);
+}
+
+function hasCommandAccess(interaction, commandName) {
+  if (isServerAdmin(interaction.member)) return true;
+  const allowedRoles = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
+  // Noch keine Rollen festgelegt: Der Befehl bleibt für alle Mitglieder verfügbar.
+  if (allowedRoles.length === 0) return true;
+  return interaction.member.roles.cache.some(role => allowedRoles.includes(role.id));
+}
+
+function setupPanel() {
+  const embed = new EmbedBuilder()
+    .setColor(0x5865F2)
+    .setTitle("Bot-Setup")
+    .setDescription(
+      "Hier kannst du die Einstellungen deines Servers verwalten.\n\n" +
+      "**Befehlsrechte:** Lege fest, welche Rollen einen Befehl verwenden dürfen. " +
+      "Server-Administratoren behalten immer Zugriff.\n\n" +
+      "**Aktuell:** /embed"
+    )
+    .setFooter({ text: "Die Einstellungen werden dauerhaft gespeichert." });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId("setup:embed_roles")
+      .setLabel("/embed – Rollen festlegen")
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId("setup:reset_embed")
+      .setLabel("/embed – Rechte zurücksetzen")
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  return { embeds: [embed], components: [row], ephemeral: true };
+}
 
 const commands = [
   new SlashCommandBuilder()
@@ -31,18 +98,24 @@ const commands = [
     .addStringOption(option => option.setName("footer").setDescription("Kleiner Text am unteren Rand").setMaxLength(2048).setRequired(false))
     .addChannelOption(option => option.setName("kanal").setDescription("Zielkanal (optional)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
     .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName("setup")
+    .setDescription("Öffnet die Einstellungen des Bots")
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setDMPermission(false)
     .toJSON()
 ];
 
 client.once(Events.ClientReady, async readyClient => {
   console.log(`Eingeloggt als ${readyClient.user.tag}`);
-
   try {
     const rest = new REST({ version: "10" }).setToken(token);
     await rest.put(Routes.applicationCommands(readyClient.user.id), { body: commands });
-    console.log("/embed wurde global registriert. Die Anzeige in Discord kann etwas dauern.");
+    console.log("/embed und /setup wurden global registriert. Die Anzeige kann etwas dauern.");
   } catch (error) {
-    console.error("/embed konnte nicht registriert werden:", error.message || error);
+    console.error("Slash-Commands konnten nicht registriert werden:", error.message || error);
   }
 });
 
@@ -50,61 +123,122 @@ client.on(Events.Error, error => console.error("Discord-Client-Fehler:", error))
 process.on("unhandledRejection", error => console.error("Nicht behandelter Fehler:", error));
 
 client.on(Events.InteractionCreate, async interaction => {
-  if (!interaction.isChatInputCommand() || interaction.commandName !== "embed") return;
-
   try {
-    const title = interaction.options.getString("titel");
-    const description = interaction.options.getString("beschreibung");
-    const plainText = interaction.options.getString("text");
-    const colorInput = interaction.options.getString("farbe");
-    const footer = interaction.options.getString("footer");
-    const target = interaction.options.getChannel("kanal") || interaction.channel;
-
-    if (!plainText && !title && !description && !footer && !colorInput) {
-      return interaction.reply({
-        content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
-        ephemeral: true
-      });
+    if (interaction.isChatInputCommand() && interaction.commandName === "setup") {
+      if (!isServerAdmin(interaction.member)) {
+        return interaction.reply({ content: "Nur Server-Administratoren dürfen das Bot-Setup öffnen.", ephemeral: true });
+      }
+      return interaction.reply(setupPanel());
     }
 
-    if (!target || !target.isTextBased() || !target.isSendable()) {
-      return interaction.reply({ content: "In diesen Kanal kann ich keine Nachricht senden.", ephemeral: true });
-    }
+    if (interaction.isButton() && interaction.customId.startsWith("setup:")) {
+      if (!interaction.guild || !isServerAdmin(interaction.member)) {
+        return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
+      }
 
-    const embed = new EmbedBuilder();
-    let hasEmbed = false;
+      if (interaction.customId === "setup:embed_roles") {
+        const currentRoles = getGuildConfig(interaction.guildId).commandRoles.embed || [];
+        const menu = new RoleSelectMenuBuilder()
+          .setCustomId("setup:roles:embed")
+          .setPlaceholder("Rollen auswählen, die /embed nutzen dürfen")
+          .setMinValues(0)
+          .setMaxValues(25);
 
-    if (title) { embed.setTitle(title); hasEmbed = true; }
-    if (description) { embed.setDescription(description); hasEmbed = true; }
-    if (footer) { embed.setFooter({ text: footer }); hasEmbed = true; }
-
-    if (colorInput) {
-      const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
-      if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+        const row = new ActionRowBuilder().addComponents(menu);
         return interaction.reply({
-          content: "Ungültige Farbe. Bitte nutze einen Hex-Code wie **#2ECC71**.",
+          content: currentRoles.length
+            ? "Wähle die Rollen aus, die **/embed** verwenden dürfen. Die aktuelle Auswahl wird im Menü angezeigt."
+            : "Für **/embed** sind aktuell keine Rollen eingeschränkt. Wähle die erlaubten Rollen aus.",
+          components: [row],
           ephemeral: true
         });
       }
-      embed.setColor(parseInt(normalized, 16));
-      hasEmbed = true;
+
+      if (interaction.customId === "setup:reset_embed") {
+        delete getGuildConfig(interaction.guildId).commandRoles.embed;
+        saveConfig();
+        return interaction.reply({
+          content: "Die Rechte für **/embed** wurden zurückgesetzt. Der Befehl ist wieder für alle Mitglieder verfügbar. Administratoren haben immer Zugriff.",
+          ephemeral: true
+        });
+      }
     }
 
-    const payload = {};
-    if (plainText) payload.content = plainText;
-    if (hasEmbed) payload.embeds = [embed];
+    if (interaction.isRoleSelectMenu() && interaction.customId === "setup:roles:embed") {
+      if (!interaction.guild || !isServerAdmin(interaction.member)) {
+        return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
+      }
 
-    await target.send(payload);
-    return interaction.reply({
-      content: `Deine Nachricht wurde in ${target} gesendet.`,
-      ephemeral: true
-    });
+      getGuildConfig(interaction.guildId).commandRoles.embed = interaction.values;
+      saveConfig();
+
+      const roleNames = interaction.values.length
+        ? interaction.values.map(id => interaction.guild.roles.cache.get(id)?.name || "Unbekannte Rolle").join(", ")
+        : "Keine Rollen ausgewählt";
+
+      return interaction.update({
+        content: `Die erlaubten Rollen für **/embed** wurden gespeichert.\n**Auswahl:** ${roleNames}\n\nServer-Administratoren behalten immer Zugriff.`,
+        components: []
+      });
+    }
+
+    if (!interaction.isChatInputCommand()) return;
+
+    if (interaction.commandName === "embed") {
+      if (!hasCommandAccess(interaction, "embed")) {
+        return interaction.reply({
+          content: "Du hast keine Berechtigung, **/embed** zu verwenden. Bitte wende dich an einen Server-Administrator.",
+          ephemeral: true
+        });
+      }
+
+      const title = interaction.options.getString("titel");
+      const description = interaction.options.getString("beschreibung");
+      const plainText = interaction.options.getString("text");
+      const colorInput = interaction.options.getString("farbe");
+      const footer = interaction.options.getString("footer");
+      const target = interaction.options.getChannel("kanal") || interaction.channel;
+
+      if (!plainText && !title && !description && !footer && !colorInput) {
+        return interaction.reply({
+          content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
+          ephemeral: true
+        });
+      }
+
+      if (!target || !target.isTextBased() || !target.isSendable()) {
+        return interaction.reply({ content: "In diesen Kanal kann ich keine Nachricht senden.", ephemeral: true });
+      }
+
+      const embed = new EmbedBuilder();
+      let hasEmbed = false;
+
+      if (title) { embed.setTitle(title); hasEmbed = true; }
+      if (description) { embed.setDescription(description); hasEmbed = true; }
+      if (footer) { embed.setFooter({ text: footer }); hasEmbed = true; }
+
+      if (colorInput) {
+        const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
+        if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+          return interaction.reply({
+            content: "Ungültige Farbe. Bitte nutze einen Hex-Code wie **#2ECC71**.",
+            ephemeral: true
+          });
+        }
+        embed.setColor(parseInt(normalized, 16));
+        hasEmbed = true;
+      }
+
+      const payload = {};
+      if (plainText) payload.content = plainText;
+      if (hasEmbed) payload.embeds = [embed];
+
+      await target.send(payload);
+      return interaction.reply({ content: `Deine Nachricht wurde in ${target} gesendet.`, ephemeral: true });
+    }
   } catch (error) {
-    console.error("Fehler beim /embed-Befehl:", error);
-    const message = {
-      content: "Das Embed konnte nicht gesendet werden. Prüfe die Kanalberechtigungen des Bots.",
-      ephemeral: true
-    };
+    console.error("Fehler bei einer Interaktion:", error);
+    const message = { content: "Die Aktion ist fehlgeschlagen. Prüfe die Bot- und Kanalberechtigungen.", ephemeral: true };
     if (interaction.deferred || interaction.replied) await interaction.followUp(message).catch(() => {});
     else await interaction.reply(message).catch(() => {});
   }
