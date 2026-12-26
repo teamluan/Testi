@@ -16,6 +16,9 @@ const {
   ButtonStyle,
   RoleSelectMenuBuilder,
   ChannelSelectMenuBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   AuditLogEvent,
   PermissionFlagsBits
 } = require("discord.js");
@@ -48,6 +51,7 @@ function saveConfig() {
 function getGuildConfig(guildId) {
   if (!serverConfig[guildId]) serverConfig[guildId] = { commandRoles: {} };
   if (!serverConfig[guildId].commandRoles) serverConfig[guildId].commandRoles = {};
+  if (!serverConfig[guildId].moderationMessages) serverConfig[guildId].moderationMessages = {};
   return serverConfig[guildId];
 }
 
@@ -86,6 +90,36 @@ async function logCommandResult(interaction, status, message, color) {
     `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Ergebnis:** ${message}`,
     color
   ));
+}
+
+
+const DEFAULT_MODERATION_MESSAGES = {
+  kick: "Hallo {user}, du wurdest von **{server}** gekickt.\\n**Grund:** {grund}\\n\\nServer-Link: {invite}",
+  softkick: "Hallo {user}, du wurdest von **{server}** entfernt.\\n**Grund:** {grund}\\n\\nServer-Link: {invite}",
+  ban: "Hallo {user}, du wurdest von **{server}** gebannt.\\n**Grund:** {grund}",
+  timeout: "Hallo {user}, du hast auf **{server}** einen Timeout erhalten.\\n**Grund:** {grund}\\n**Dauer:** {dauer}\\n**Ende:** {ende}",
+  timeout_end: "Hallo {user}, dein Timeout auf **{server}** ist {status}.\\nDu kannst wieder normal am Server teilnehmen."
+};
+
+function moderationTemplate(guild, key) {
+  return getGuildConfig(guild.id).moderationMessages[key] || DEFAULT_MODERATION_MESSAGES[key];
+}
+function fillModerationTemplate(template, values) {
+  return template.replace(/\\{(user|server|grund|dauer|ende|invite|status)\\}/g, (_, key) => String(values[key] ?? "Nicht angegeben"));
+}
+async function sendModerationDM(user, guild, key, values = {}) {
+  const invite = values.invite || getGuildConfig(guild.id).inviteUrl || "Kein Einladungslink hinterlegt";
+  const content = fillModerationTemplate(moderationTemplate(guild, key), {
+    user: user.username, server: guild.name, grund: "Kein Grund angegeben",
+    dauer: "Nicht angegeben", ende: "Nicht angegeben", invite, status: "beendet", ...values
+  });
+  try {
+    await user.send(content.slice(0, 2000));
+    return true;
+  } catch {
+    await sendLog(guild, logEmbed("DM nicht zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Vorlage:** ${key}\nDMs möglicherweise deaktiviert.`, 0xE67E22));
+    return false;
+  }
 }
 
 function hasCommandAccess(interaction, commandName) {
@@ -136,10 +170,9 @@ function setupPanel() {
       .setStyle(ButtonStyle.Success)
   );
   const row2 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId("setup:remove_log_channel")
-      .setLabel("Log-Kanal entfernen")
-      .setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId("setup:remove_log_channel").setLabel("Log-Kanal entfernen").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId("setup:moderation_templates").setLabel("Moderations-DMs bearbeiten").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("setup:invite_url").setLabel("Server-Einladungslink setzen").setStyle(ButtonStyle.Secondary)
   );
 
   return { embeds: [embed], components: [row, row2], ephemeral: true };
@@ -261,6 +294,16 @@ client.on(Events.GuildCreate, async guild => {
 client.on(Events.Error, error => console.error("Discord-Client-Fehler:", error));
 process.on("unhandledRejection", error => console.error("Nicht behandelter Fehler:", error));
 
+// Informiert Mitglieder, wenn ein Timeout endet oder manuell aufgehoben wird.
+client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
+  const oldUntil = oldMember.communicationDisabledUntilTimestamp;
+  const newUntil = newMember.communicationDisabledUntilTimestamp;
+  if (!oldUntil || newUntil) return;
+  const expired = oldUntil <= Date.now();
+  await sendModerationDM(newMember.user, newMember.guild, "timeout_end", { status: expired ? "abgelaufen" : "von der Moderation aufgehoben" });
+  await sendLog(newMember.guild, logEmbed(expired ? "Timeout abgelaufen" : "Timeout aufgehoben", `**Mitglied:** ${newMember.user.tag} (${newMember.id})`, 0x2ECC71));
+});
+
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
 // Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
 client.on(Events.GuildMemberRemove, async member => {
@@ -362,6 +405,22 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
 
+      if (interaction.customId === "setup:moderation_templates") {
+        const config = getGuildConfig(interaction.guildId);
+        const modal = new ModalBuilder().setCustomId("setup:moderation_templates_modal").setTitle("Moderations-DM-Texte bearbeiten");
+        for (const key of ["kick", "softkick", "ban", "timeout", "timeout_end"]) {
+          const labels = {kick:"Kick-Nachricht",softkick:"Softkick-Nachricht",ban:"Ban-Nachricht",timeout:"Timeout-Nachricht",timeout_end:"Timeout-Ende / Aufhebung"};
+          const input = new TextInputBuilder().setCustomId(key).setLabel(labels[key]).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1800).setValue((config.moderationMessages[key] || DEFAULT_MODERATION_MESSAGES[key]).slice(0,1800));
+          modal.addComponents(new ActionRowBuilder().addComponents(input));
+        }
+        return interaction.showModal(modal);
+      }
+      if (interaction.customId === "setup:invite_url") {
+        const modal = new ModalBuilder().setCustomId("setup:invite_url_modal").setTitle("Server-Einladungslink");
+        const input = new TextInputBuilder().setCustomId("invite").setLabel("Einladungslink (leer = entfernen)").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(200);
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal);
+      }
       if (interaction.customId === "setup:remove_log_channel") {
         delete getGuildConfig(interaction.guildId).logChannelId;
         saveConfig();
@@ -372,6 +431,22 @@ client.on(Events.InteractionCreate, async interaction => {
       }
     }
 
+    if (interaction.isModalSubmit() && interaction.customId === "setup:moderation_templates_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const config = getGuildConfig(interaction.guildId);
+      for (const key of ["kick", "softkick", "ban", "timeout", "timeout_end"]) config.moderationMessages[key] = interaction.fields.getTextInputValue(key);
+      saveConfig();
+      return interaction.reply({ content: "DM-Vorlagen gespeichert. Platzhalter: {user}, {server}, {grund}, {dauer}, {ende}, {invite}, {status}.", ephemeral: true });
+    }
+    if (interaction.isModalSubmit() && interaction.customId === "setup:invite_url_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const invite = interaction.fields.getTextInputValue("invite").trim();
+      if (invite && !/^https:\/\/(discord\.gg\/|discord\.com\/invite\/)[A-Za-z0-9-]+$/.test(invite)) return interaction.reply({ content: "Bitte einen gültigen Discord-Einladungslink eingeben.", ephemeral: true });
+      if (invite) getGuildConfig(interaction.guildId).inviteUrl = invite;
+      else delete getGuildConfig(interaction.guildId).inviteUrl;
+      saveConfig();
+      return interaction.reply({ content: invite ? "Einladungslink gespeichert." : "Einladungslink entfernt.", ephemeral: true });
+    }
     if (interaction.isChannelSelectMenu() && interaction.customId === "setup:log_channel") {
       if (!interaction.guild || !isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen den Log-Kanal ändern.", ephemeral: true });
@@ -451,22 +526,24 @@ client.on(Events.InteractionCreate, async interaction => {
 
       try {
         if (commandName === "kick") {
+          await sendModerationDM(targetUser, interaction.guild, "kick", { grund: reason });
           await targetMember.kick(reason);
         } else if (commandName === "softkick") {
-          await targetUser.send(`Du wurdest von **${interaction.guild.name}** entfernt.\n**Grund:** ${reason}`).catch(() => {});
+          await sendModerationDM(targetUser, interaction.guild, "softkick", { grund: reason });
           await targetMember.kick(reason);
         } else if (commandName === "ban") {
-          if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers)) {
-            throw new Error("Dem Bot fehlt die Berechtigung Mitglieder bannen.");
-          }
+          await sendModerationDM(targetUser, interaction.guild, "ban", { grund: reason });
+          if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers)) throw new Error("Dem Bot fehlt die Berechtigung Mitglieder bannen.");
           await interaction.guild.members.ban(targetUser.id, { reason });
         } else if (commandName === "timeout") {
           if (!targetMember.moderatable) throw new Error("Das Mitglied kann nicht in Timeout gesetzt werden (Rollen-Hierarchie).");
           const minutes = interaction.options.getInteger("minuten", true);
           await targetMember.timeout(minutes * 60 * 1000, reason);
+          await sendModerationDM(targetUser, interaction.guild, "timeout", { grund: reason, dauer: `${minutes} Minute(n)`, ende: new Date(Date.now() + minutes * 60 * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) });
         } else if (commandName === "untimeout") {
           if (!targetMember.moderatable) throw new Error("Der Timeout kann wegen der Rollen-Hierarchie nicht aufgehoben werden.");
           await targetMember.timeout(null, reason);
+          await sendModerationDM(targetUser, interaction.guild, "timeout_end", { status: "von der Moderation aufgehoben" });
         }
         await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Grund:** ${reason}${commandName === "timeout" ? `\n**Dauer:** ${interaction.options.getInteger("minuten")} Minuten` : ""}`, 0x2ECC71);
         return interaction.reply({ content: `/${commandName} wurde für **${targetUser.tag}** erfolgreich ausgeführt.`, ephemeral: true });
