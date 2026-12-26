@@ -446,6 +446,12 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!config.roleId) {
         return interaction.reply({ content: "Die Verifizierung wurde noch nicht eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
       }
+      const currentRoleIds = interaction.member.roles?.cache
+        ? [...interaction.member.roles.cache.keys()]
+        : (Array.isArray(interaction.member.roles) ? interaction.member.roles : []);
+      if (currentRoleIds.includes(config.roleId)) {
+        return interaction.reply({ content: "Du bist bereits verifiziert. Eine erneute Verifizierung ist nicht möglich.", ephemeral: true });
+      }
 
       // Das Modal muss sofort geöffnet werden: Discord erlaubt dafür nur ein kurzes Antwortfenster.
       // Rollen- und Mitgliederabfragen erfolgen deshalb erst nach dem Absenden.
@@ -515,7 +521,11 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       const member = await interaction.guild.members.fetch(interaction.user.id);
-      if (!member.roles.cache.has(role.id)) await member.roles.add(role, "10-stelliger Verifizierungscode korrekt eingegeben.");
+      if (member.roles.cache.has(role.id)) {
+        verificationChallenges.delete(key);
+        return interaction.reply({ content: "Du bist bereits verifiziert. Du kannst die Verifizierung nur einmal durchführen.", ephemeral: true });
+      }
+      await member.roles.add(role, "10-stelliger Verifizierungscode korrekt eingegeben.");
       verificationChallenges.delete(key);
       await sendLog(interaction.guild, logEmbed("Mitglied verifiziert", `**Mitglied:** ${interaction.user.tag} (${interaction.user.id})\n**Rolle:** ${role.name}\n**Methode:** Zufälliger 10-stelliger Code`, 0x2ECC71), "verification");
       return interaction.reply({ content: `Erfolgreich verifiziert! Du hast die Rolle **${role.name}** erhalten.`, ephemeral: true });
