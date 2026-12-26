@@ -236,7 +236,10 @@ function setupPanel() {
     new ButtonBuilder().setCustomId("setup:menu:moderation").setLabel("Moderation").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("setup:menu:server").setLabel("Server").setStyle(ButtonStyle.Secondary)
   );
-  return { embeds: [embed], components: [row], ephemeral: true };
+  const imageRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("setup:verification_image_modal").setLabel("Bild hinzufügen").setStyle(ButtonStyle.Secondary)
+  );
+  return { embeds: [embed], components: [row, imageRow], ephemeral: true };
 }
 
 function setupSubmenu(title, description, buttons) {
@@ -706,11 +709,17 @@ client.on(Events.InteractionCreate, async interaction => {
           ephemeral: true
         });
       }
-      if (interaction.customId === "setup:verification_image_help") {
-        return interaction.reply({
-          content: "Um ein Bild hinzuzufügen, führe **/setup** aus und lade deine Bilddatei im Feld **verifizierungsbild** hoch. Unterstützt werden PNG, JPG, GIF und WEBP. Danach kannst du hier auf **Nachricht veröffentlichen** klicken.",
-          ephemeral: true
-        });
+      if (interaction.customId === "setup:verification_image_help" || interaction.customId === "setup:verification_image_modal") {
+        const modal = new ModalBuilder().setCustomId("setup:verification_image_modal_submit").setTitle("Verifizierungsbild hinzufügen");
+        const input = new TextInputBuilder()
+          .setCustomId("image_url")
+          .setLabel("Direkter Bildlink (HTTPS)")
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
+          .setMaxLength(1000)
+          .setPlaceholder("https://example.com/bild.png");
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal);
       }
       if (interaction.customId === "setup:verification_text") {
         const config = getGuildConfig(interaction.guildId).verification;
@@ -767,6 +776,17 @@ client.on(Events.InteractionCreate, async interaction => {
           ephemeral: true
         });
       }
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId === "setup:verification_image_modal_submit") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const imageUrl = interaction.fields.getTextInputValue("image_url").trim();
+      let parsed;
+      try { parsed = new URL(imageUrl); } catch { return interaction.reply({ content: "Bitte gib einen gültigen HTTPS-Bildlink ein.", ephemeral: true }); }
+      if (parsed.protocol !== "https:") return interaction.reply({ content: "Der Bildlink muss mit https:// beginnen.", ephemeral: true });
+      getGuildConfig(interaction.guildId).verification.imageUrl = imageUrl;
+      saveConfig();
+      return interaction.reply({ content: "Verifizierungsbild gespeichert. Klicke im Setup auf „Nachricht veröffentlichen“, damit es angezeigt wird.", ephemeral: true });
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_text_modal") {
