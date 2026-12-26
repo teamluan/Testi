@@ -80,6 +80,14 @@ function logEmbed(title, description, color = 0x5865F2) {
     .setTimestamp();
 }
 
+async function logCommandResult(interaction, status, message, color) {
+  await sendLog(interaction.guild, logEmbed(
+    `/${interaction.commandName} – ${status}`,
+    `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Ergebnis:** ${message}`,
+    color
+  ));
+}
+
 function hasCommandAccess(interaction, commandName) {
   if (isServerAdmin(interaction)) return true;
   const allowedRoles = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
@@ -234,14 +242,22 @@ client.on(Events.GuildMemberRemove, async member => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
-    if (interaction.isChatInputCommand()) {
-      const dmRecipient = interaction.commandName === "dm"
-        ? (interaction.options.getUser("person")?.id || interaction.options.getString("benutzer_id"))
+    if (interaction.isChatInputCommand() && ["embed", "dm"].includes(interaction.commandName)) {
+      const recipient = interaction.commandName === "dm"
+        ? (interaction.options.getUser("person")?.id || interaction.options.getString("benutzer_id") || "Nicht angegeben")
         : null;
+      const details = [
+        interaction.options.getString("titel") ? `**Titel:** ${interaction.options.getString("titel")}` : null,
+        interaction.options.getString("beschreibung") ? `**Beschreibung:** ${interaction.options.getString("beschreibung")}` : null,
+        interaction.options.getString("text") ? `**Nachricht:** ${interaction.options.getString("text")}` : null,
+        interaction.options.getString("farbe") ? `**Farbe:** ${interaction.options.getString("farbe")}` : null,
+        interaction.options.getString("footer") ? `**Footer:** ${interaction.options.getString("footer")}` : null,
+        recipient ? `**DM-Empfänger-ID:** ${recipient}` : null
+      ].filter(Boolean).join("\\n");
       await sendLog(interaction.guild, logEmbed(
-        "Slash-Command verwendet",
-        `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}${dmRecipient ? `\n**DM-Empfänger:** ${dmRecipient.tag} (${dmRecipient.id})` : ""}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}`,
-        0x3498DB
+        "Command angefragt",
+        `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}\n**Status:** Wird geprüft\n\n${details || "Keine Nachrichtendaten"}`,
+        0xF1C40F
       ));
     }
 
@@ -352,6 +368,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.commandName === "dm") {
       if (!hasCommandAccess(interaction, "dm")) {
+        await logCommandResult(interaction, "VERWEIGERT", "Keine Berechtigung für /dm.", 0xE74C3C);
         return interaction.reply({
           content: "Du hast keine Berechtigung, **/dm** zu verwenden. Bitte wende dich an einen Server-Administrator.",
           ephemeral: true
@@ -422,12 +439,14 @@ client.on(Events.InteractionCreate, async interaction => {
       try {
         await recipient.send(payload);
       } catch (error) {
+        await logCommandResult(interaction, "FEHLGESCHLAGEN", `DM an ${recipient.tag} konnte nicht gesendet werden: ${error.message || "Unbekannter Fehler"}`, 0xE74C3C);
         return interaction.reply({
           content: `Die Direktnachricht an **${recipient.tag}** konnte nicht gesendet werden. Möglicherweise sind DMs deaktiviert oder der Bot wurde blockiert.`,
           ephemeral: true
         });
       }
 
+      await logCommandResult(interaction, "ERFOLGREICH", `DM erfolgreich an ${recipient.tag} (${recipient.id}) gesendet.`, 0x2ECC71);
       return interaction.reply({
         content: `Die Direktnachricht wurde an **${recipient.tag}** gesendet. Der Command und Empfänger wurden im Log-Kanal protokolliert.`,
         ephemeral: true
@@ -436,6 +455,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.commandName === "embed") {
       if (!hasCommandAccess(interaction, "embed")) {
+        await logCommandResult(interaction, "VERWEIGERT", "Keine Berechtigung für /embed.", 0xE74C3C);
         return interaction.reply({
           content: "Du hast keine Berechtigung, **/embed** zu verwenden. Bitte wende dich an einen Server-Administrator.",
           ephemeral: true
@@ -483,7 +503,13 @@ client.on(Events.InteractionCreate, async interaction => {
       if (plainText) payload.content = plainText;
       if (hasEmbed) payload.embeds = [embed];
 
-      await target.send(payload);
+      try {
+        await target.send(payload);
+      } catch (error) {
+        await logCommandResult(interaction, "FEHLGESCHLAGEN", `Nachricht konnte in ${target} nicht gesendet werden: ${error.message || "Unbekannter Fehler"}`, 0xE74C3C);
+        return interaction.reply({ content: "Die Nachricht konnte nicht gesendet werden. Prüfe die Bot-Berechtigungen.", ephemeral: true });
+      }
+      await logCommandResult(interaction, "ERFOLGREICH", `Nachricht wurde in ${target} gesendet.`, 0x2ECC71);
       return interaction.reply({ content: `Deine Nachricht wurde in ${target} gesendet.`, ephemeral: true });
     }
   } catch (error) {
