@@ -14,10 +14,13 @@ Der Bot stellt aktuell **/embed** und **/setup** bereit.
 Nur Server-Administratoren können den Befehl öffnen.
 
 - **/embed – Rollen festlegen:** Wähle aus, welche Serverrollen /embed verwenden dürfen.
-- **/embed – Rechte zurücksetzen:** Entfernt die Rollenbeschränkung. Danach kann /embed wieder jedes Mitglied verwenden.
-- Server-Administratoren behalten immer Zugriff.
+- **/embed – Rechte zurücksetzen:** Entfernt die Rollenbeschränkung.
+- **Log-Kanal festlegen:** Wähle einen Textkanal, in den Bot-Protokolle geschickt werden.
+- **Log-Kanal entfernen:** Schaltet die Discord-Protokolle wieder aus.
+- Protokolliert, wer welchen Slash-Command verwendet hat (auch abgewiesene Command-Versuche).
+- Erkennt, wenn dieses Bot-Konto ein Mitglied gekickt hat, und protokolliert Mitglied, Zeitpunkt und ggf. Kick-Grund.
+- Server-Administratoren behalten immer Zugriff auf geschützte Setup-Einstellungen.
 - Die Einstellungen werden automatisch in `server-config.json` gespeichert und bleiben nach Neustarts erhalten.
-- Neue Befehle können später in dasselbe Rechte-System aufgenommen werden.
 
 ## KataBump einrichten
 1. Node.js 20 oder neuer verwenden.
@@ -34,8 +37,10 @@ DISCORD_TOKEN=DEIN_NEUER_BOT_TOKEN
 
 Du brauchst keine zusätzlichen Variablen wie CLIENT_ID oder GUILD_ID. Der Bot verwendet seine eigene Anwendungs-ID und registriert die Slash-Commands global. Globale Discord-Slash-Commands können etwas Zeit benötigen, bis sie überall angezeigt werden.
 
-## Berechtigungen
-Beim Einladen des Bots müssen die Scopes `bot` und `applications.commands` ausgewählt sein. Im Zielkanal benötigt der Bot **Kanal ansehen**, **Nachrichten senden** und **Links einbetten**.
+## Discord-Berechtigungen
+Beim Einladen des Bots müssen die Scopes `bot` und `applications.commands` ausgewählt sein. Im Log-Kanal benötigt der Bot **Kanal ansehen** und **Nachrichten senden**. Für Kick-Protokolle benötigt er zusätzlich **Audit-Log einsehen**.
+
+**Wichtig für Kick-Protokolle:** Im Discord Developer Portal unter *Bot → Privileged Gateway Intents* muss **Server Members Intent** aktiviert sein. Der Bot verwendet dafür zusätzlich den Gateway-Intent `GuildMembers`.
 
 ## Sicherheit
 - Niemals den echten Token in GitHub oder Chats speichern.
