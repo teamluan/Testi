@@ -49,6 +49,8 @@ function saveConfig() {
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(serverConfig, null, 2), "utf8");
 }
 
+const verificationChallenges = new Map();
+
 function getGuildConfig(guildId) {
   if (!serverConfig[guildId]) serverConfig[guildId] = { commandRoles: {} };
   if (!serverConfig[guildId].verification) serverConfig[guildId].verification = { message: "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten." };
