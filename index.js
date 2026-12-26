@@ -56,6 +56,9 @@ const verificationChallenges = new Map();
 function getGuildConfig(guildId) {
   if (!serverConfig[guildId]) serverConfig[guildId] = { commandRoles: {} };
   if (!serverConfig[guildId].verification) serverConfig[guildId].verification = { message: "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten." };
+  if (!serverConfig[guildId].welcomeLeave) serverConfig[guildId].welcomeLeave = { welcome: { message: "Willkommen [User] auf unserem Server!" }, leave: { message: "[User] hat den Server verlassen." } };
+  if (!serverConfig[guildId].welcomeLeave.welcome) serverConfig[guildId].welcomeLeave.welcome = { message: "Willkommen [User] auf unserem Server!" };
+  if (!serverConfig[guildId].welcomeLeave.leave) serverConfig[guildId].welcomeLeave.leave = { message: "[User] hat den Server verlassen." };
   if (!serverConfig[guildId].commandRoles) serverConfig[guildId].commandRoles = {};
   if (!serverConfig[guildId].moderationMessages) serverConfig[guildId].moderationMessages = {};
   return serverConfig[guildId];
@@ -226,6 +229,7 @@ function setupPanel() {
     .setDescription(
       "Wähle zuerst einen Bereich aus. Danach bekommst du eine eigene Auswahl mit den passenden Einstellungen.\n\n" +
       "**Verifizierung:** Rolle, Kanal, Text und Veröffentlichung.\n" +
+      "**Willkommen & Verlassen:** Eigene Kanäle, Texte und Bilder für Beitritt und Austritt. [User] pingt das Mitglied.\n" +
       "**Logs:** Für Verifizierung, Commands, Moderation und Mitglieder jeweils einen eigenen Kanal.\n" +
       "**Befehle:** Rollenrechte für /embed und /dm.\n" +
       "**Moderation:** DM-Texte und Server-Einladungslink."
@@ -239,6 +243,7 @@ function setupPanel() {
     new ButtonBuilder().setCustomId("setup:menu:server").setLabel("Server").setStyle(ButtonStyle.Secondary)
   );
   const imageRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("setup:menu:welcome_leave").setLabel("Willkommen & Verlassen").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId("setup:verification_image_modal").setLabel("Bild hinzufügen").setStyle(ButtonStyle.Secondary)
   );
   return { embeds: [embed], components: [row, imageRow], ephemeral: true };
@@ -581,8 +586,8 @@ client.on(Events.InteractionCreate, async interaction => {
         }
         if (section === "welcome_leave") {
           return interaction.update(setupSubmenu("Willkommen & Verlassen", "Wähle aus, ob du die Willkommens- oder Verlassensnachricht bearbeiten möchtest.", [
-            make("setup:welcome_leave:welcome", "Willkommensnachricht", ButtonStyle.Success),
-            make("setup:welcome_leave:leave", "Verlassensnachricht", ButtonStyle.Secondary)
+            new ButtonBuilder().setCustomId("setup:welcome_leave:welcome").setLabel("Willkommensnachricht").setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId("setup:welcome_leave:leave").setLabel("Verlassensnachricht").setStyle(ButtonStyle.Secondary)
           ]));
         }
         if (section === "logs") {
