@@ -149,15 +149,36 @@ const commands = [
     .toJSON()
 ];
 
+const rest = new REST({ version: "10" }).setToken(token);
+
+async function registerGuildCommands(guild, applicationId) {
+  try {
+    await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
+    console.log(`Slash-Commands für Server "${guild.name}" (${guild.id}) registriert.`);
+  } catch (error) {
+    console.error(`Slash-Commands für Server ${guild.id} konnten nicht registriert werden:`, error.message || error);
+  }
+}
+
 client.once(Events.ClientReady, async readyClient => {
   console.log(`Eingeloggt als ${readyClient.user.tag}`);
+
   try {
-    const rest = new REST({ version: "10" }).setToken(token);
-    await rest.put(Routes.applicationCommands(readyClient.user.id), { body: commands });
-    console.log("Slash-Commands erfolgreich global registriert:", commands.map(command => "/" + command.name).join(", "));
+    // Alte globale Befehle entfernen; Server-Befehle erscheinen danach direkt.
+    await rest.put(Routes.applicationCommands(readyClient.user.id), { body: [] });
+    console.log("Alte globale Slash-Commands entfernt.");
+
+    for (const guild of readyClient.guilds.cache.values()) {
+      await registerGuildCommands(guild, readyClient.user.id);
+    }
   } catch (error) {
-    console.error("Slash-Commands konnten nicht registriert werden:", error.message || error);
+    console.error("Slash-Commands konnten nicht vollständig registriert werden:", error.message || error);
   }
+});
+
+client.on(Events.GuildCreate, async guild => {
+  if (!client.user) return;
+  await registerGuildCommands(guild, client.user.id);
 });
 
 client.on(Events.Error, error => console.error("Discord-Client-Fehler:", error));
