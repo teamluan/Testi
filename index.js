@@ -441,11 +441,12 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!interaction.guild || !interaction.member) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
       const config = getGuildConfig(interaction.guildId).verification;
       if (!config.roleId) return interaction.reply({ content: "Die Verifizierung wurde noch nicht eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
-      const role = interaction.guild.roles.cache.get(config.roleId);
+      const role = await interaction.guild.roles.fetch(config.roleId).catch(() => null);
       if (!role) return interaction.reply({ content: "Die Verifizierungsrolle existiert nicht mehr. Bitte informiere das Serverteam.", ephemeral: true });
       const member = await interaction.guild.members.fetch(interaction.user.id);
       if (member.roles.cache.has(role.id)) return interaction.reply({ content: "Du bist bereits verifiziert.", ephemeral: true });
-      if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= interaction.guild.members.me.roles.highest.position) {
+      const botMember = await interaction.guild.members.fetchMe();
+      if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= botMember.roles.highest.position) {
         return interaction.reply({ content: "Der Bot kann diese Rolle nicht vergeben. Bitte prüfe **Rollen verwalten** und die Rollen-Hierarchie.", ephemeral: true });
       }
 
@@ -456,28 +457,12 @@ client.on(Events.InteractionCreate, async interaction => {
         expiresAt: Date.now() + 5 * 60 * 1000,
         attempts: 0
       });
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("verify:enter").setLabel("Code eingeben").setStyle(ButtonStyle.Success)
-      );
-      return interaction.reply({
-        content: `**Dein zufälliger Verifizierungscode:**\n\n# ${code}\n\nGib diesen 10-stelligen Code über „Code eingeben“ ein. Er ist 5 Minuten gültig.`,
-        components: [row],
-        ephemeral: true
-      });
-    }
 
-    if (interaction.isButton() && interaction.customId === "verify:enter") {
-      if (!interaction.guild) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
-      const key = `${interaction.guildId}:${interaction.user.id}`;
-      const challenge = verificationChallenges.get(key);
-      if (!challenge || challenge.expiresAt <= Date.now()) {
-        verificationChallenges.delete(key);
-        return interaction.reply({ content: "Dein Code ist abgelaufen. Klicke erneut auf „Verifizieren“, um einen neuen Code zu erhalten.", ephemeral: true });
-      }
-      const modal = new ModalBuilder().setCustomId("verify:submit").setTitle("Verifizierung");
+      const modal = new ModalBuilder().setCustomId("verify:submit").setTitle("Verifizierungscode");
       const input = new TextInputBuilder()
         .setCustomId("code")
-        .setLabel("Gib den 10-stelligen Code ein")
+        .setLabel(`Dein Code: ${code}`)
+        .setPlaceholder("Gib den angezeigten Code hier ein")
         .setStyle(TextInputStyle.Short)
         .setMinLength(10)
         .setMaxLength(10)
