@@ -239,11 +239,12 @@ function logEmbed(title, description, color = 0x5865F2) {
 }
 
 async function logCommandResult(interaction, status, message, color) {
+  const category = ["kick", "softkick", "ban", "timeout", "untimeout"].includes(interaction.commandName) ? "moderation" : "commands";
   await sendLog(interaction.guild, logEmbed(
     `/${interaction.commandName} – ${status}`,
     `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Ergebnis:** ${message}`,
     color
-  ), "commands");
+  ), category);
 }
 
 
@@ -289,11 +290,11 @@ async function sendModerationDM(user, guild, key, values = {}) {
     // Fallback: Falls Discord das Embed ablehnt, wird der Inhalt als normale DM versucht.
     try {
       await user.send({ content: content.slice(0, 2000) });
-      await sendLog(guild, logEmbed("DM als Text zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Hinweis:** Das Embed konnte nicht gesendet werden; die Textnachricht wurde als Ersatz verschickt.`, 0xF1C40F));
+      await sendLog(guild, logEmbed("DM als Text zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Hinweis:** Das Embed konnte nicht gesendet werden; die Textnachricht wurde als Ersatz verschickt.`, 0xF1C40F), "moderation");
       return true;
     } catch (textError) {
       console.error(`Text-DM an ${user.tag} ebenfalls fehlgeschlagen:`, textError.message || textError);
-      await sendLog(guild, logEmbed("DM nicht zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Vorlage:** ${key}\n**Discord-Fehler:** ${textError.message || "Unbekannter Fehler"}\nDMs sind möglicherweise deaktiviert oder der Bot wurde blockiert.`, 0xE67E22));
+      await sendLog(guild, logEmbed("DM nicht zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Vorlage:** ${key}\n**Discord-Fehler:** ${textError.message || "Unbekannter Fehler"}\nDMs sind möglicherweise deaktiviert oder der Bot wurde blockiert.`, 0xE67E22), "moderation");
       return false;
     }
   }
@@ -580,7 +581,8 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       if (interaction.customId === "setup:back") {
-        return interaction.update(setupPanel());
+        const panel = setupPanel();
+        return interaction.update({ embeds: panel.embeds, components: panel.components });
       }
       if (interaction.customId.startsWith("setup:menu:")) {
         const section = interaction.customId.split(":")[2];
