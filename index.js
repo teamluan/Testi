@@ -532,8 +532,8 @@ client.on(Events.InteractionCreate, async interaction => {
           await sendModerationDM(targetUser, interaction.guild, "softkick", { grund: reason });
           await targetMember.kick(reason);
         } else if (commandName === "ban") {
-          await sendModerationDM(targetUser, interaction.guild, "ban", { grund: reason });
           if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers)) throw new Error("Dem Bot fehlt die Berechtigung Mitglieder bannen.");
+          await sendModerationDM(targetUser, interaction.guild, "ban", { grund: reason });
           await interaction.guild.members.ban(targetUser.id, { reason });
         } else if (commandName === "timeout") {
           if (!targetMember.moderatable) throw new Error("Das Mitglied kann nicht in Timeout gesetzt werden (Rollen-Hierarchie).");
