@@ -1,6 +1,6 @@
 # Team Luan – Discord Bot
 
-Der Bot stellt aktuell den Slash-Command **/embed** bereit.
+Der Bot stellt aktuell **/embed** und **/setup** bereit.
 
 ## /embed
 - Normaler Nachrichtentext
@@ -8,7 +8,16 @@ Der Bot stellt aktuell den Slash-Command **/embed** bereit.
 - Hex-Farbe, zum Beispiel #2ECC71
 - Footer
 - Optionaler Zielkanal
-- Der Befehl wird beim Bot-Start automatisch global registriert.
+- Die erlaubten Rollen können über /setup festgelegt werden.
+
+## /setup
+Nur Server-Administratoren können den Befehl öffnen.
+
+- **/embed – Rollen festlegen:** Wähle aus, welche Serverrollen /embed verwenden dürfen.
+- **/embed – Rechte zurücksetzen:** Entfernt die Rollenbeschränkung. Danach kann /embed wieder jedes Mitglied verwenden.
+- Server-Administratoren behalten immer Zugriff.
+- Die Einstellungen werden automatisch in `server-config.json` gespeichert und bleiben nach Neustarts erhalten.
+- Neue Befehle können später in dasselbe Rechte-System aufgenommen werden.
 
 ## KataBump einrichten
 1. Node.js 20 oder neuer verwenden.
@@ -23,7 +32,7 @@ DISCORD_TOKEN=DEIN_NEUER_BOT_TOKEN
 5. Pakete installieren: `npm install`.
 6. Bot starten: `npm start`.
 
-Du brauchst keine zusätzlichen Variablen wie CLIENT_ID oder GUILD_ID. Der Bot verwendet seine eigene Anwendungs-ID und registriert /embed global. Globale Discord-Slash-Commands können etwas Zeit benötigen, bis sie überall angezeigt werden.
+Du brauchst keine zusätzlichen Variablen wie CLIENT_ID oder GUILD_ID. Der Bot verwendet seine eigene Anwendungs-ID und registriert die Slash-Commands global. Globale Discord-Slash-Commands können etwas Zeit benötigen, bis sie überall angezeigt werden.
 
 ## Berechtigungen
 Beim Einladen des Bots müssen die Scopes `bot` und `applications.commands` ausgewählt sein. Im Zielkanal benötigt der Bot **Kanal ansehen**, **Nachrichten senden** und **Links einbetten**.
