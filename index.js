@@ -113,12 +113,53 @@ async function sendModerationDM(user, guild, key, values = {}) {
     user: user.username, server: guild.name, grund: "Kein Grund angegeben",
     dauer: "Nicht angegeben", ende: "Nicht angegeben", invite, status: "beendet", ...values
   });
+  const titles = {
+    kick: "Du wurdest vom Server entfernt",
+    softkick: "Du wurdest vom Server entfernt",
+    ban: "Du wurdest gebannt",
+    timeout: "Du hast einen Timeout erhalten",
+    timeout_end: "Dein Timeout ist beendet"
+  };
+  const colors = { kick: 0xE67E22, softkick: 0xE67E22, ban: 0xE74C3C, timeout: 0xF1C40F, timeout_end: 0x2ECC71 };
+  const embed = new EmbedBuilder()
+    .setColor(colors[key] || 0x5865F2)
+    .setTitle(titles[key] || "Moderationsinformation")
+    .setDescription(content.slice(0, 4000))
+    .setFooter({ text: guild.name })
+    .setTimestamp();
   try {
-    await user.send(content.slice(0, 2000));
+    await user.send({ embeds: [embed] });
     return true;
   } catch {
     await sendLog(guild, logEmbed("DM nicht zugestellt", `**Empfänger:** ${user.tag} (${user.id})\n**Vorlage:** ${key}\nDMs möglicherweise deaktiviert.`, 0xE67E22));
     return false;
+  }
+}
+
+async function finishTimeoutNotification(guildId, userId, status) {
+  const config = getGuildConfig(guildId);
+  const pending = config.timeoutNotifications || {};
+  const record = pending[userId];
+  if (!record) return;
+  delete pending[userId];
+  config.timeoutNotifications = pending;
+  saveConfig();
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return;
+  const user = await client.users.fetch(userId).catch(() => null);
+  if (!user) return;
+  await sendModerationDM(user, guild, "timeout_end", { status });
+  await sendLog(guild, logEmbed("Timeout beendet", `**Mitglied:** ${user.tag} (${user.id})\n**Status:** ${status}`, 0x2ECC71));
+}
+
+async function checkExpiredTimeouts() {
+  for (const [guildId, config] of Object.entries(serverConfig)) {
+    const pending = config.timeoutNotifications || {};
+    for (const [userId, record] of Object.entries(pending)) {
+      if (Number(record.endAt) <= Date.now()) {
+        await finishTimeoutNotification(guildId, userId, "abgelaufen");
+      }
+    }
   }
 }
 
@@ -272,6 +313,8 @@ async function registerGuildCommands(guild, applicationId) {
 
 client.once(Events.ClientReady, async readyClient => {
   console.log(`Eingeloggt als ${readyClient.user.tag}`);
+  await checkExpiredTimeouts();
+  setInterval(() => checkExpiredTimeouts().catch(error => console.error("Timeout-Prüfung fehlgeschlagen:", error)), 30000);
 
   try {
     // Alte globale Befehle entfernen; Server-Befehle erscheinen danach direkt.
@@ -294,14 +337,14 @@ client.on(Events.GuildCreate, async guild => {
 client.on(Events.Error, error => console.error("Discord-Client-Fehler:", error));
 process.on("unhandledRejection", error => console.error("Nicht behandelter Fehler:", error));
 
-// Informiert Mitglieder, wenn ein Timeout endet oder manuell aufgehoben wird.
+// Erkennt manuelle Timeout-Aufhebungen. Natürliche Abläufe werden zusätzlich per Zeitprüfung erkannt.
 client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
   const oldUntil = oldMember.communicationDisabledUntilTimestamp;
   const newUntil = newMember.communicationDisabledUntilTimestamp;
   if (!oldUntil || newUntil) return;
-  const expired = oldUntil <= Date.now();
-  await sendModerationDM(newMember.user, newMember.guild, "timeout_end", { status: expired ? "abgelaufen" : "von der Moderation aufgehoben" });
-  await sendLog(newMember.guild, logEmbed(expired ? "Timeout abgelaufen" : "Timeout aufgehoben", `**Mitglied:** ${newMember.user.tag} (${newMember.id})`, 0x2ECC71));
+  const pending = getGuildConfig(newMember.guild.id).timeoutNotifications?.[newMember.id];
+  if (!pending) return;
+  await finishTimeoutNotification(newMember.guild.id, newMember.id, oldUntil <= Date.now() ? "abgelaufen" : "von der Moderation aufgehoben");
 });
 
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
@@ -538,11 +581,17 @@ client.on(Events.InteractionCreate, async interaction => {
         } else if (commandName === "timeout") {
           if (!targetMember.moderatable) throw new Error("Das Mitglied kann nicht in Timeout gesetzt werden (Rollen-Hierarchie).");
           const minutes = interaction.options.getInteger("minuten", true);
+          const endAt = Date.now() + minutes * 60 * 1000;
           await targetMember.timeout(minutes * 60 * 1000, reason);
-          await sendModerationDM(targetUser, interaction.guild, "timeout", { grund: reason, dauer: `${minutes} Minute(n)`, ende: new Date(Date.now() + minutes * 60 * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) });
+          const config = getGuildConfig(interaction.guildId);
+          if (!config.timeoutNotifications) config.timeoutNotifications = {};
+          config.timeoutNotifications[targetUser.id] = { endAt };
+          saveConfig();
+          await sendModerationDM(targetUser, interaction.guild, "timeout", { grund: reason, dauer: `${minutes} Minute(n)`, ende: new Date(endAt).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) });
         } else if (commandName === "untimeout") {
           if (!targetMember.moderatable) throw new Error("Der Timeout kann wegen der Rollen-Hierarchie nicht aufgehoben werden.");
           await targetMember.timeout(null, reason);
+          await finishTimeoutNotification(interaction.guildId, targetUser.id, "von der Moderation aufgehoben");
         }
         await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Grund:** ${reason}${commandName === "timeout" ? `\n**Dauer:** ${interaction.options.getInteger("minuten")} Minuten` : ""}`, 0x2ECC71);
         return interaction.reply({ content: `/${commandName} wurde für **${targetUser.tag}** erfolgreich ausgeführt.`, ephemeral: true });
