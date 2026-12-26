@@ -1,52 +1,39 @@
 # Team Luan – Discord Bot
 
-Ein Discord.js-Bot mit interaktivem **/embed**-Builder.
+Der Bot enthält aktuell ausschließlich den Slash-Command **/embed**.
 
-## Funktionen
-- `/embed` öffnet ein privates Builder-Menü.
+## /embed
+- Öffnet einen privaten Embed-Builder.
 - Optionaler Zielkanal.
 - Normaler Nachrichtentext außerhalb des Embeds.
 - Embed-Titel und Beschreibung.
-- Farbauswahl: Standard, Rot, Orange, Gelb, Grün, Blau, Lila, Schwarz oder Weiß.
-- Bild und Thumbnail über eine HTTP(S)-Bildadresse.
-- Footer-Text, private Vorschau und anschließendes Senden.
-- Zugriff für Mitglieder mit **Nachrichten verwalten**.
+- Farben: Standard, Rot, Orange, Gelb, Grün, Blau, Lila, Schwarz und Weiß.
+- Bild, Thumbnail und Footer.
+- Private Vorschau und anschließendes Senden.
+- Benutzung für Mitglieder mit **Nachrichten verwalten**.
 
-## Voraussetzungen
-- KataBump-Server mit Node.js 20 oder neuer.
-- Eine Discord-Anwendung und ein Bot.
+## KataBump einrichten
+1. Verwende Node.js 20 oder neuer.
+2. Stelle unter **Startup** den Startbefehl auf `npm start`.
+3. Trage unter **Environment Variables** diese drei Werte ein:
 
-## Einrichtung auf KataBump
-
-1. Lade das Repository in den Projektordner deines KataBump-Servers oder klone es dort.
-2. Stelle im KataBump-Tab **Startup** den Startbefehl auf **`npm start`** (alternativ `node index.js`).
-3. Lege in KataBump unter **Environment Variables** diese Variablen an:
-
-| Variable | Wert |
+| Variable | Woher? |
 |---|---|
-| `DISCORD_TOKEN` | Token deines Bots |
-| `CLIENT_ID` | Application ID deiner Discord-Anwendung (für Slash-Command-Registrierung) |
-| `GUILD_ID` | Optional: Server-ID für sofortige Slash-Command-Registrierung |
+| `DISCORD_TOKEN` | Bot-Token aus dem Discord Developer Portal |
+| `CLIENT_ID` | Application ID deiner Discord-Anwendung |
+| `GUILD_ID` | Server-ID deines Discord-Servers |
 
-4. Starte den Server. Der Bot wird direkt über `index.js` gestartet. Es gibt keinen GitHub-Sync-Manager mehr.
+4. Installiere die Pakete mit `npm install`.
+5. Registriere den Slash-Command einmalig mit `npm run commands`.
+6. Starte den Bot mit `npm start`.
 
-**Falls du das Repository noch nicht geklont hast:** In einem leeren Projektordner kannst du in der KataBump-Konsole ausführen:
-```bash
-git clone https://github.com/teamluan/Testi.git .
-npm install
-```
-
-## Slash-Command registrieren
-Einmalig in der Konsole ausführen:
-```bash
-npm run commands
-```
-Mit gesetzter `GUILD_ID` wird der Command nur auf diesem Server registriert. Ohne `GUILD_ID` erfolgt die globale Registrierung; die Anzeige kann etwas dauern.
-
-## Sicherheit
-- Den Bot-Token niemals in GitHub hochladen oder im Chat teilen. Nutze KataBump-Environment-Variablen.
-- `.env` und `node_modules` sind in `.gitignore` eingetragen.
-- Änderungen an GitHub werden nicht mehr automatisch auf KataBump übertragen. Nach Änderungen musst du die Dateien selbst aktualisieren bzw. das Repository neu laden.
+**Wichtig:** `npm start` startet nur den Bot. `npm run commands` registriert **/embed** auf dem Server. Beide Schritte sind nötig. Die Registrierung erfolgt als Server-Command, damit /embed normalerweise direkt verfügbar ist.
 
 ## Discord-Berechtigungen
-Beim Einladen die Scopes `bot` und `applications.commands` auswählen. Der Bot benötigt mindestens **Kanäle ansehen**, **Nachrichten senden** und **Links einbetten**. Der Nutzer benötigt **Nachrichten verwalten**. Der Bot muss außerdem im ausgewählten Zielkanal schreiben dürfen.
+Beim Einladen des Bots müssen die Scopes `bot` und `applications.commands` ausgewählt sein. Der Bot benötigt im Zielkanal **Kanal ansehen**, **Nachrichten senden** und **Links einbetten**. Der ausführende Nutzer benötigt **Nachrichten verwalten**.
+
+## Sicherheit
+- Den Bot-Token niemals in GitHub hochladen oder im Chat teilen. Nutze ausschließlich KataBump-Environment-Variablen.
+- Falls ein Token versehentlich geteilt wurde, widerrufe ihn im Discord Developer Portal und erstelle einen neuen.
+- `.env` und `node_modules` sind in `.gitignore` eingetragen.
+- GitHub-Änderungen werden nicht automatisch nach KataBump übertragen. Aktualisiere dort die Dateien bzw. lade das Repository neu.
