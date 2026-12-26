@@ -630,7 +630,7 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.update(setupSubmenu(type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht", "Wähle einen Kanal, bearbeite den Text mit [User], füge ein Bild unten hinzu oder deaktiviere die Nachricht.", buttons));
       }
       if (interaction.customId.startsWith("setup:welcome_leave_channel:")) {
-        const type = interaction.customId.split(":")[3];
+        const type = interaction.customId.split(":")[2];
         if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
         const menu = new ChannelSelectMenuBuilder()
           .setCustomId("setup:welcome_leave_channel_select:" + type)
@@ -640,7 +640,7 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.reply({ content: "Wähle den Kanal für diese Nachricht aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
       }
       if (interaction.customId.startsWith("setup:welcome_leave_text:")) {
-        const type = interaction.customId.split(":")[3];
+        const type = interaction.customId.split(":")[2];
         if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
         const current = getGuildConfig(interaction.guildId).welcomeLeave[type].message || "";
         const modal = new ModalBuilder().setCustomId("setup:welcome_leave_text_modal:" + type).setTitle(type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht");
@@ -649,7 +649,7 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.showModal(modal);
       }
       if (interaction.customId.startsWith("setup:welcome_leave_image:")) {
-        const type = interaction.customId.split(":")[3];
+        const type = interaction.customId.split(":")[2];
         if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
         const upload = new FileUploadBuilder().setCustomId("welcome_leave_image_file").setMinValues(1).setMaxValues(1).setFileTypes("image");
         const uploadLabel = new LabelBuilder().setLabel("Bilddatei auswählen").setDescription("Das Bild wird unten im Embed angezeigt.").setFileUploadComponent(upload);
@@ -657,7 +657,7 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.showModal(modal);
       }
       if (interaction.customId.startsWith("setup:welcome_leave_remove:")) {
-        const type = interaction.customId.split(":")[3];
+        const type = interaction.customId.split(":")[2];
         if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
         const item = getGuildConfig(interaction.guildId).welcomeLeave[type];
         delete item.channelId;
@@ -865,7 +865,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:welcome_leave_text_modal:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const type = interaction.customId.split(":")[3];
+      const type = interaction.customId.split(":")[2];
       if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
       getGuildConfig(interaction.guildId).welcomeLeave[type].message = interaction.fields.getTextInputValue("message");
       saveConfig();
@@ -874,7 +874,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:welcome_leave_image_modal:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const type = interaction.customId.split(":")[3];
+      const type = interaction.customId.split(":")[2];
       if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
       const uploadedFiles = interaction.fields.getUploadedFiles("welcome_leave_image_file");
       const image = uploadedFiles?.first();
@@ -909,7 +909,7 @@ client.on(Events.InteractionCreate, async interaction => {
     }
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:welcome_leave_channel_select:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const type = interaction.customId.split(":")[3];
+      const type = interaction.customId.split(":")[2];
       if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
       getGuildConfig(interaction.guildId).welcomeLeave[type].channelId = interaction.values[0];
       saveConfig();
