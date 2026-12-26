@@ -457,17 +457,31 @@ client.on(Events.InteractionCreate, async interaction => {
         attempts: 0
       });
 
-      const modal = new ModalBuilder().setCustomId("verify:submit").setTitle("Verifizierungscode");
+      // Der Code steht jetzt im Modal-Titel. Das Eingabefeld hat ein kurzes,
+      // festes Label, damit Discord die Komponente zuverlässig darstellen kann.
+      const modal = new ModalBuilder()
+        .setCustomId("verify:submit")
+        .setTitle(`Code: ${code}`);
       const input = new TextInputBuilder()
         .setCustomId("code")
-        .setLabel(`Dein Code: ${code}`)
-        .setPlaceholder("Gib den angezeigten Code hier ein")
+        .setLabel("Gib den 10-stelligen Code ein")
+        .setPlaceholder("10 Buchstaben und Zahlen")
         .setStyle(TextInputStyle.Short)
         .setMinLength(10)
         .setMaxLength(10)
         .setRequired(true);
       modal.addComponents(new ActionRowBuilder().addComponents(input));
-      return interaction.showModal(modal);
+      try {
+        await interaction.showModal(modal);
+      } catch (error) {
+        verificationChallenges.delete(`${interaction.guildId}:${interaction.user.id}`);
+        console.error("Verifizierungsfenster konnte nicht geöffnet werden:", error);
+        return interaction.reply({
+          content: `Das Eingabefenster konnte nicht geöffnet werden. Discord-Fehler: ${error.message || "Unbekannt"}. Bitte klicke erneut auf Verifizieren.`,
+          ephemeral: true
+        }).catch(() => {});
+      }
+      return;
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "verify:submit") {
