@@ -2,7 +2,6 @@ require("dotenv").config();
 const {
   Client, GatewayIntentBits, Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder,
   ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
-  PermissionFlagsBits,
 } = require("discord.js");
 
 const token = process.env.DISCORD_TOKEN;
@@ -98,12 +97,11 @@ function makeModal(id, type) {
 }
 
 client.once(Events.ClientReady, readyClient => console.log(`✅ Eingeloggt als ${readyClient.user.tag}`));
+client.on(Events.Error, error => console.error("Discord-Client-Fehler:", error));
+process.on("unhandledRejection", error => console.error("Nicht behandelter Fehler:", error));
 client.on(Events.InteractionCreate, async interaction => {
   try {
     if (interaction.isChatInputCommand() && interaction.commandName === "embed") {
-      if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
-        return interaction.reply({ content: "❌ Du benötigst **Nachrichten verwalten**, um den Embed-Builder zu verwenden.", ephemeral: true });
-      }
       const target = interaction.options.getChannel("kanal") || interaction.channel;
       if (!target?.isTextBased() || !target.isSendable()) {
         return interaction.reply({ content: "❌ In diesen Kanal kann ich keine Nachricht senden.", ephemeral: true });
