@@ -328,6 +328,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("setup")
     .setDescription("Öffnet die Einstellungen des Bots")
+    .addAttachmentOption(option => option.setName("verifizierungsbild").setDescription("Optionales Bild unten im Verifizierungs-Embed").setRequired(false))
     // Sichtbar in der Befehlsliste; die Berechtigung wird sicher im Handler geprüft.
     .setDefaultMemberPermissions(null)
     .setDMPermission(false)
@@ -436,7 +437,18 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!isServerAdmin(interaction)) {
         return interaction.reply({ content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Bot-Setup zu öffnen.", ephemeral: true });
       }
-      return interaction.reply(setupPanel());
+      const verificationImage = interaction.options.getAttachment("verifizierungsbild");
+      if (verificationImage) {
+        if (!verificationImage.contentType?.startsWith("image/")) {
+          return interaction.reply({ content: "Bitte lade eine gültige Bilddatei hoch (PNG, JPG, GIF oder WEBP).", ephemeral: true });
+        }
+        getGuildConfig(interaction.guildId).verification.imageUrl = verificationImage.url;
+        saveConfig();
+      }
+      return interaction.reply({
+        ...setupPanel(),
+        ...(verificationImage ? { content: "Verifizierungsbild gespeichert. Es wird unten im Embed angezeigt, wenn du die Verifizierungsnachricht veröffentlichst." } : {})
+      });
     }
 
     if (interaction.isButton() && interaction.customId === "verify:claim") {
@@ -716,6 +728,7 @@ client.on(Events.InteractionCreate, async interaction => {
           .setTitle("Server-Verifizierung")
           .setDescription(`${config.message || "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten."}\n\nDu erhältst einen zufälligen 10-stelligen Code aus Buchstaben und Zahlen. Gib ihn anschließend ein, um deine Rolle zu erhalten.`)
           .setFooter({ text: interaction.guild.name });
+        if (config.imageUrl) verifyEmbed.setImage(config.imageUrl);
         const verifyButton = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId("verify:claim").setLabel("Verifizieren").setStyle(ButtonStyle.Success)
         );
