@@ -386,11 +386,33 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
 
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
 // Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
+async function sendWelcomeLeaveMessage(member, type) {
+  const config = getGuildConfig(member.guild.id).welcomeLeave[type];
+  if (!config?.channelId) return;
+  try {
+    const channel = await member.guild.channels.fetch(config.channelId).catch(() => null);
+    if (!channel || !channel.isTextBased() || !channel.isSendable()) return;
+    const fallback = type === "welcome" ? "Willkommen [User] auf unserem Server!" : "[User] hat den Server verlassen.";
+    const content = (config.message || fallback).replace(/\[User\]/gi, member.toString());
+    const embed = new EmbedBuilder()
+      .setColor(type === "welcome" ? 0x2ECC71 : 0xE67E22)
+      .setDescription(content)
+      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+      .setTimestamp();
+    if (config.imageUrl) embed.setImage(config.imageUrl);
+    await channel.send({ embeds: [embed], allowedMentions: { users: [member.id], parse: [] } });
+  } catch (error) {
+    console.error("Willkommens-/Verlassensnachricht konnte nicht gesendet werden:", error.message || error);
+  }
+}
+
 client.on(Events.GuildMemberAdd, async member => {
+  await sendWelcomeLeaveMessage(member, "welcome");
   await sendLog(member.guild, logEmbed("Mitglied beigetreten", `**Mitglied:** ${member.user.tag} (${member.id})`, 0x2ECC71), "members");
 });
 
 client.on(Events.GuildMemberRemove, async member => {
+  await sendWelcomeLeaveMessage(member, "leave");
   await sendLog(member.guild, logEmbed("Mitglied hat den Server verlassen", `**Mitglied:** ${member.user.tag} (${member.id})`, 0xE67E22), "members");
   try {
     const logs = await member.guild.fetchAuditLogs({
