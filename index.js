@@ -49,16 +49,20 @@ function getGuildConfig(guildId) {
   return serverConfig[guildId];
 }
 
-function isServerAdmin(member) {
-  return member.permissions.has(PermissionFlagsBits.Administrator);
+function isServerAdmin(interaction) {
+  return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator));
 }
 
 function hasCommandAccess(interaction, commandName) {
-  if (isServerAdmin(interaction.member)) return true;
+  if (isServerAdmin(interaction)) return true;
   const allowedRoles = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
   // Noch keine Rollen festgelegt: Der Befehl bleibt für alle Mitglieder verfügbar.
   if (allowedRoles.length === 0) return true;
-  return interaction.member.roles.cache.some(role => allowedRoles.includes(role.id));
+  const memberRoles = interaction.member?.roles;
+  const memberRoleIds = memberRoles?.cache
+    ? [...memberRoles.cache.keys()]
+    : (Array.isArray(memberRoles) ? memberRoles : []);
+  return memberRoleIds.some(roleId => allowedRoles.includes(roleId));
 }
 
 function setupPanel() {
@@ -125,14 +129,14 @@ process.on("unhandledRejection", error => console.error("Nicht behandelter Fehle
 client.on(Events.InteractionCreate, async interaction => {
   try {
     if (interaction.isChatInputCommand() && interaction.commandName === "setup") {
-      if (!isServerAdmin(interaction.member)) {
+      if (!isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen das Bot-Setup öffnen.", ephemeral: true });
       }
       return interaction.reply(setupPanel());
     }
 
     if (interaction.isButton() && interaction.customId.startsWith("setup:")) {
-      if (!interaction.guild || !isServerAdmin(interaction.member)) {
+      if (!interaction.guild || !isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
       }
 
@@ -165,7 +169,7 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.isRoleSelectMenu() && interaction.customId === "setup:roles:embed") {
-      if (!interaction.guild || !isServerAdmin(interaction.member)) {
+      if (!interaction.guild || !isServerAdmin(interaction)) {
         return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
       }
 
