@@ -35,7 +35,7 @@ DISCORD_TOKEN=DEIN_NEUER_BOT_TOKEN
 5. Pakete installieren: `npm install`.
 6. Bot starten: `npm start`.
 
-Du brauchst keine zusätzlichen Variablen wie CLIENT_ID oder GUILD_ID. Der Bot verwendet seine eigene Anwendungs-ID und registriert die Slash-Commands global. Globale Discord-Slash-Commands können etwas Zeit benötigen, bis sie überall angezeigt werden.
+Du brauchst keine zusätzlichen Variablen wie CLIENT_ID oder GUILD_ID. Der Bot registriert `/embed` und `/setup` automatisch als Server-Befehle auf jedem Server, auf dem er Mitglied ist. Dadurch erscheinen neue Befehle normalerweise direkt in der Discord-Befehlsauswahl. Beim Start entfernt der Bot alte globale Registrierungen, damit keine veralteten Einträge stören. Wenn der Bot einem weiteren Server beitritt, registriert er die Befehle dort automatisch.
 
 ## Discord-Berechtigungen
 Beim Einladen des Bots müssen die Scopes `bot` und `applications.commands` ausgewählt sein. Im Log-Kanal benötigt der Bot **Kanal ansehen** und **Nachrichten senden**. Für Kick-Protokolle benötigt er zusätzlich **Audit-Log einsehen**.
