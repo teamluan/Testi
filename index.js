@@ -243,8 +243,7 @@ function setupPanel() {
     new ButtonBuilder().setCustomId("setup:menu:server").setLabel("Server").setStyle(ButtonStyle.Secondary)
   );
   const imageRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId("setup:menu:welcome_leave").setLabel("Willkommen & Verlassen").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("setup:verification_image_modal").setLabel("Bild hinzufügen").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId("setup:menu:welcome_leave").setLabel("Willkommen & Verlassen").setStyle(ButtonStyle.Success)
   );
   return { embeds: [embed], components: [row, imageRow], ephemeral: true };
 }
@@ -624,7 +623,7 @@ client.on(Events.InteractionCreate, async interaction => {
         const buttons = [
           make("setup:welcome_leave_channel:" + type, "Kanal auswählen"),
           make("setup:welcome_leave_text:" + type, "Nachricht bearbeiten", ButtonStyle.Secondary),
-          make("setup:welcome_leave_image:" + type, "Bild unten hinzufügen", ButtonStyle.Secondary),
+          make("setup:welcome_leave_image:" + type, "Bild hinzufügen", ButtonStyle.Secondary),
           make("setup:welcome_leave_remove:" + type, "Nachricht entfernen", ButtonStyle.Danger)
         ];
         return interaction.update(setupSubmenu(type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht", "Wähle einen Kanal, bearbeite den Text mit [User], füge ein Bild unten hinzu oder deaktiviere die Nachricht.", buttons));
