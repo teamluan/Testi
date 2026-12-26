@@ -12,7 +12,7 @@ Der Bot stellt aktuell **/embed**, **/dm** und **/setup** bereit.
 
 ## /dm
 Sendet einer ausgewählten Person eine Direktnachricht mit denselben Gestaltungsoptionen wie `/embed`:
-- Empfänger über `person`
+- Empfänger über `person` (Discord-Auswahl) oder alternativ `benutzer_id` (numerische Discord-ID); genau eine der beiden Angaben verwenden.
 - Normaler Nachrichtentext
 - Embed-Titel und Beschreibung
 - Hex-Farbe und Footer
