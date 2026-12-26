@@ -253,7 +253,7 @@ client.on(Events.InteractionCreate, async interaction => {
         interaction.options.getString("farbe") ? `**Farbe:** ${interaction.options.getString("farbe")}` : null,
         interaction.options.getString("footer") ? `**Footer:** ${interaction.options.getString("footer")}` : null,
         recipient ? `**DM-Empfänger-ID:** ${recipient}` : null
-      ].filter(Boolean).join("\\n");
+      ].filter(Boolean).join("\n");
       await sendLog(interaction.guild, logEmbed(
         "Command angefragt",
         `**Person:** ${interaction.user.tag} (${interaction.user.id})\n**Command:** /${interaction.commandName}\n**Kanal:** ${interaction.channel ? interaction.channel.toString() : "Unbekannt"}\n**Status:** Wird geprüft\n\n${details || "Keine Nachrichtendaten"}`,
@@ -378,6 +378,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const selectedUser = interaction.options.getUser("person");
       const userId = interaction.options.getString("benutzer_id");
       if ((!selectedUser && !userId) || (selectedUser && userId)) {
+        await logCommandResult(interaction, "VERWEIGERT", "Es muss genau ein Empfänger angegeben werden.", 0xE74C3C);
         return interaction.reply({
           content: "Bitte gib entweder **person** oder **benutzer_id** an – nicht beides.",
           ephemeral: true
@@ -385,6 +386,7 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       if (userId && !/^\\d{17,20}$/.test(userId)) {
+        await logCommandResult(interaction, "VERWEIGERT", "Ungültige Benutzer-ID.", 0xE74C3C);
         return interaction.reply({
           content: "Die Benutzer-ID ist ungültig. Bitte kopiere die numerische Discord-ID.",
           ephemeral: true
@@ -395,6 +397,7 @@ client.on(Events.InteractionCreate, async interaction => {
       try {
         recipient = selectedUser || await client.users.fetch(userId);
       } catch {
+        await logCommandResult(interaction, "VERWEIGERT", "Die angegebene Benutzer-ID wurde nicht gefunden.", 0xE74C3C);
         return interaction.reply({
           content: "Diese Discord-Benutzer-ID konnte nicht gefunden werden.",
           ephemeral: true
@@ -408,6 +411,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const footer = interaction.options.getString("footer");
 
       if (!plainText && !title && !description && !footer && !colorInput) {
+        await logCommandResult(interaction, "VERWEIGERT", "Es wurde kein Nachrichteninhalt angegeben.", 0xE74C3C);
         return interaction.reply({
           content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
           ephemeral: true
@@ -423,6 +427,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (colorInput) {
         const normalized = colorInput.startsWith("#") ? colorInput.slice(1) : colorInput;
         if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+          await logCommandResult(interaction, "VERWEIGERT", "Ungültiger Farbcode.", 0xE74C3C);
           return interaction.reply({
             content: "Ungültige Farbe. Bitte nutze einen Hex-Code wie **#2ECC71**.",
             ephemeral: true
@@ -477,6 +482,7 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       if (!target || !target.isTextBased() || !target.isSendable()) {
+        await logCommandResult(interaction, "VERWEIGERT", "Zielkanal ist nicht beschreibbar.", 0xE74C3C);
         return interaction.reply({ content: "In diesen Kanal kann ich keine Nachricht senden.", ephemeral: true });
       }
 
