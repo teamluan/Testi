@@ -961,7 +961,7 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:role_reset:")) {
         const commandName = interaction.customId.split(":")[2];
-        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
+        if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", flags: MessageFlags.Ephemeral });
         const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
         setupRoleDrafts.set(key, []);
         return interaction.update(roleSettingsPanel(interaction.guild, commandName, []));
@@ -1354,7 +1354,7 @@ Der Code ist 5 Minuten gültig.` });
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:role_draft:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", flags: MessageFlags.Ephemeral });
       const commandName = interaction.customId.split(":")[2];
-      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
+      if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", flags: MessageFlags.Ephemeral });
       const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
       setupRoleDrafts.set(key, [...interaction.values]);
       return interaction.update(roleSettingsPanel(interaction.guild, commandName, interaction.values));
@@ -1363,7 +1363,7 @@ Der Code ist 5 Minuten gültig.` });
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:roles:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", flags: MessageFlags.Ephemeral });
       const commandName = interaction.customId.split(":")[2];
-      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
+      if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).commandRoles[commandName] = interaction.values;
       saveConfig();
       return interaction.update({ content: `Die erlaubten Rollen für **/${commandName}** wurden gespeichert.`, components: [] });
