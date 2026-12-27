@@ -1064,7 +1064,7 @@ client.on(Events.InteractionCreate, async interaction => {
         const verifyEmbed = new EmbedBuilder()
           .setColor(0x2ECC71)
           .setTitle("Server-Verifizierung")
-          .setDescription(`${config.message || "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten."}\n\nDu erhältst einen zufälligen 10-stelligen Code aus Buchstaben und Zahlen. Gib ihn anschließend ein, um deine Rolle zu erhalten.`)
+          .setDescription(`${config.message || "Klicke auf den Button unten, um dich zu verifizieren und deine Serverrolle zu erhalten."}\n\n${Array.isArray(config.codes) && config.codes.length ? "Du erhältst einen der hinterlegten Verifizierungscodes. Gib ihn anschließend ein, um deine Rollen zu erhalten." : "Du erhältst einen zufälligen 10-stelligen Code aus Buchstaben und Zahlen. Gib ihn anschließend ein, um deine Rollen zu erhalten."}`)
           .setFooter({ text: interaction.guild.name });
         if (config.imageUrl) verifyEmbed.setImage(config.imageUrl);
         const verifyButton = new ActionRowBuilder().addComponents(
