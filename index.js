@@ -619,10 +619,9 @@ client.on(Events.InteractionCreate, async interaction => {
         attempts: 0
       });
 
-      // Wenn die Code-Anzeige oben ausgeschaltet ist, wird der Code per DM zugestellt,
-      // damit das Mitglied ihn weiterhin eingeben kann.
+      // DM-Versand und Anzeige in der Überschrift sind getrennte Einstellungen.
       const showCodeInModal = config.showCode !== false;
-      if (config.sendCodeDM === true || !showCodeInModal) {
+      if (config.sendCodeDM === true) {
         try {
           await interaction.user.send({ content: `Dein Verifizierungscode für **${interaction.guild.name}** lautet: **${code}**
 
@@ -1016,6 +1015,11 @@ Der Code ist 5 Minuten gültig.` });
         const isDMSetting = interaction.customId === "setup:verification_toggle_dm";
         if (isDMSetting) verification.sendCodeDM = verification.sendCodeDM !== true;
         else verification.showCode = verification.showCode === false;
+        // Mindestens ein Weg zur Code-Ausgabe muss aktiv bleiben.
+        if (verification.sendCodeDM !== true && verification.showCode === false) {
+          if (isDMSetting) verification.showCode = true;
+          else verification.sendCodeDM = true;
+        }
         saveConfig();
         const enabled = isDMSetting ? verification.sendCodeDM === true : verification.showCode !== false;
         await logSetupChange(interaction.guild, interaction.user, isDMSetting ? "Verifizierungscode per DM senden" : "Code oben im Verifizierungsfenster anzeigen", enabled ? "true" : "false");
