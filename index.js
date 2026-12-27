@@ -1024,7 +1024,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:rp_gif_modal:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const action = interaction.customId.split(":")[3];
+      const action = interaction.customId.split(":")[2];
       const fieldId = action === "start_gif" ? "rp_start_gif" : action === "stop_gif" ? "rp_stop_gif" : null;
       if (!fieldId) return interaction.reply({ content: "Unbekannte GIF-Auswahl.", ephemeral: true });
       const file = interaction.fields.getUploadedFiles(fieldId)?.first();
