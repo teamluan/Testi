@@ -344,6 +344,26 @@ const commands = [
     .toJSON(),
 
   new SlashCommandBuilder()
+    .setName("giverole")
+    .setDescription("Gibt einem Mitglied oder allen Mitgliedern eine Rolle")
+    .setDefaultMemberPermissions(null)
+    .addRoleOption(o => o.setName("rolle").setDescription("Rolle, die vergeben werden soll").setRequired(true))
+    .addUserOption(o => o.setName("person").setDescription("Einzelnes Mitglied (alternativ zu alle)").setRequired(false))
+    .addBooleanOption(o => o.setName("alle").setDescription("Rolle an alle Mitglieder vergeben (@everyone)").setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
+    .setName("removerole")
+    .setDescription("Entfernt eine Rolle bei einem Mitglied oder allen Mitgliedern")
+    .setDefaultMemberPermissions(null)
+    .addRoleOption(o => o.setName("rolle").setDescription("Rolle, die entfernt werden soll").setRequired(true))
+    .addUserOption(o => o.setName("person").setDescription("Einzelnes Mitglied (alternativ zu alle)").setRequired(false))
+    .addBooleanOption(o => o.setName("alle").setDescription("Rolle bei allen Mitgliedern entfernen (@everyone)").setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
     .setName("setup")
     .setDescription("Öffnet die Einstellungen des Bots")
     // Sichtbar in der Befehlsliste; die Berechtigung wird sicher im Handler geprüft.
@@ -1410,6 +1430,68 @@ Der Code ist 5 Minuten gültig.` });
     if (interaction.commandName !== "setup" && !hasCommandAccess(interaction, interaction.commandName)) {
       await logCommandResult(interaction, "VERWEIGERT", `Keine freigegebene Rolle für /${interaction.commandName}.`, 0xE74C3C);
       return interaction.reply({ content: `Du hast keine Berechtigung, **/${interaction.commandName}** zu verwenden. Bitte wende dich an einen Server-Administrator.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (["giverole", "removerole"].includes(interaction.commandName)) {
+      const adding = interaction.commandName === "giverole";
+      const role = interaction.options.getRole("rolle", true);
+      const targetUser = interaction.options.getUser("person");
+      const allMembers = interaction.options.getBoolean("alle") === true;
+      const actorMember = await interaction.guild.members.fetch(interaction.user.id);
+      const botMember = interaction.guild.members.me;
+
+      if (Boolean(targetUser) === allMembers) {
+        return interaction.reply({
+          content: "Wähle genau ein Ziel: entweder **person** für ein einzelnes Mitglied oder **alle: Ja** für @everyone.",
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (role.id === interaction.guild.id) {
+        return interaction.reply({ content: "Die @everyone-Rolle selbst kann nicht vergeben oder entfernt werden. Wähle bitte eine andere Rolle.", flags: MessageFlags.Ephemeral });
+      }
+      if (!actorMember.permissions.has(PermissionFlagsBits.ManageRoles) && !isServerAdmin(interaction)) {
+        return interaction.reply({ content: "Dir fehlt die Discord-Berechtigung **Rollen verwalten**.", flags: MessageFlags.Ephemeral });
+      }
+      if (!botMember?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+        return interaction.reply({ content: "Dem Bot fehlt die Discord-Berechtigung **Rollen verwalten**.", flags: MessageFlags.Ephemeral });
+      }
+      if (!role.editable) {
+        return interaction.reply({ content: "Der Bot kann diese Rolle wegen seiner Rollen-Hierarchie nicht verwalten. Verschiebe seine Bot-Rolle über die gewünschte Rolle.", flags: MessageFlags.Ephemeral });
+      }
+      if (!isServerAdmin(interaction) && actorMember.roles.highest.comparePositionTo(role) <= 0) {
+        return interaction.reply({ content: "Du kannst nur Rollen verwalten, die unter deiner höchsten Serverrolle liegen.", flags: MessageFlags.Ephemeral });
+      }
+
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      if (!allMembers) {
+        const member = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+        if (!member) return interaction.editReply("Dieses Mitglied wurde auf dem Server nicht gefunden.");
+        if (adding) await member.roles.add(role, `/${interaction.commandName} durch ${interaction.user.tag}`);
+        else await member.roles.remove(role, `/${interaction.commandName} durch ${interaction.user.tag}`);
+        await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${member.user.tag}\n**Rolle:** ${role.name}\n**Aktion:** ${adding ? "vergeben" : "entfernt"}`, 0x2ECC71);
+        return interaction.editReply(`Die Rolle **${role.name}** wurde ${adding ? "an" : "bei"} **${member.user.tag}** ${adding ? "vergeben" : "entfernt"}.`);
+      }
+
+      const members = await interaction.guild.members.fetch();
+      let success = 0;
+      let skipped = 0;
+      let failed = 0;
+      for (const member of members.values()) {
+        if (member.user.bot || (adding ? member.roles.cache.has(role.id) : !member.roles.cache.has(role.id))) {
+          skipped++;
+          continue;
+        }
+        try {
+          if (adding) await member.roles.add(role, `/${interaction.commandName} (@everyone) durch ${interaction.user.tag}`);
+          else await member.roles.remove(role, `/${interaction.commandName} (@everyone) durch ${interaction.user.tag}`);
+          success++;
+        } catch (error) {
+          failed++;
+          console.error(`Rollenänderung für ${member.user.tag} fehlgeschlagen:`, error.message || error);
+        }
+      }
+      await logCommandResult(interaction, failed ? "TEILWEISE ERFOLGREICH" : "ERFOLGREICH", `**Ziel:** @everyone (Bots ausgelassen)\n**Rolle:** ${role.name}\n**Erfolgreich:** ${success}\n**Übersprungen:** ${skipped}\n**Fehlgeschlagen:** ${failed}`, failed ? 0xF1C40F : 0x2ECC71);
+      return interaction.editReply(`**@everyone – ${adding ? "Rolle vergeben" : "Rolle entfernt"}**\nRolle: **${role.name}**\nErfolgreich: **${success}**\nÜbersprungen: **${skipped}**\nFehlgeschlagen: **${failed}**\n\nBot-Konten wurden ausgelassen.`);
     }
 
     const moderationPermissions = {
