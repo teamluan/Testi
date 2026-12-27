@@ -1449,7 +1449,7 @@ Der Code ist 5 Minuten gültig.` });
       if (role.id === interaction.guild.id) {
         return interaction.reply({ content: "Die @everyone-Rolle selbst kann nicht vergeben oder entfernt werden. Wähle bitte eine andere Rolle.", flags: MessageFlags.Ephemeral });
       }
-      if (!actorMember.permissions.has(PermissionFlagsBits.ManageRoles) && !isServerAdmin(interaction)) {
+      if (!actorMember.permissions.has(PermissionFlagsBits.ManageRoles) && !actorMember.permissions.has(PermissionFlagsBits.Administrator)) {
         return interaction.reply({ content: "Dir fehlt die Discord-Berechtigung **Rollen verwalten**.", flags: MessageFlags.Ephemeral });
       }
       if (!botMember?.permissions.has(PermissionFlagsBits.ManageRoles)) {
@@ -1458,7 +1458,7 @@ Der Code ist 5 Minuten gültig.` });
       if (!role.editable) {
         return interaction.reply({ content: "Der Bot kann diese Rolle wegen seiner Rollen-Hierarchie nicht verwalten. Verschiebe seine Bot-Rolle über die gewünschte Rolle.", flags: MessageFlags.Ephemeral });
       }
-      if (!isServerAdmin(interaction) && actorMember.roles.highest.comparePositionTo(role) <= 0) {
+      if (!actorMember.permissions.has(PermissionFlagsBits.Administrator) && actorMember.roles.highest.comparePositionTo(role) <= 0) {
         return interaction.reply({ content: "Du kannst nur Rollen verwalten, die unter deiner höchsten Serverrolle liegen.", flags: MessageFlags.Ephemeral });
       }
 
