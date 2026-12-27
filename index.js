@@ -415,14 +415,30 @@ async function publishRPStatus(guild, status) {
   const rolePings = isStart ? [config.startRoleOneId, config.startRoleTwoId].filter(Boolean) : [];
   const pingContent = rolePings.map(id => `<@&${id}>`).join(" ") || null;
   const allowedMentions = { roles: rolePings, parse: [] };
-  // Jeder Statuswechsel bekommt eine eigene Nachricht: vorherige Statusmeldung löschen,
-  // danach die neue RP-Start-/RP-Stop-Meldung senden.
+  // Immer nur eine aktuelle RP-Statusmeldung behalten. Die alte Nachricht wird
+  // auch dann im ursprünglich gespeicherten Kanal gesucht, wenn der Status-Kanal
+  // zwischenzeitlich in /setup geändert wurde.
   if (config.statusMessageId) {
-    const previousMessage = await channel.messages.fetch(config.statusMessageId).catch(() => null);
-    if (previousMessage) await previousMessage.delete();
+    const previousChannelId = config.statusMessageChannelId || config.statusChannelId;
+    const previousChannel = await guild.channels.fetch(previousChannelId).catch(() => null);
+    if (previousChannel && previousChannel.isTextBased()) {
+      const previousMessage = await previousChannel.messages.fetch(config.statusMessageId).catch(() => null);
+      if (previousMessage) {
+        try {
+          await previousMessage.delete();
+        } catch (error) {
+          throw new Error("Die alte RP-Statusnachricht konnte nicht gelöscht werden. Prüfe, ob der Bot im bisherigen Status-Kanal Nachrichten verwalten darf.");
+        }
+      }
+    }
+    // Falls die alte Nachricht bereits manuell gelöscht wurde, wird einfach
+    // die neue Statusmeldung erstellt.
+    delete config.statusMessageId;
+    delete config.statusMessageChannelId;
   }
   const message = await channel.send({ content: pingContent, embeds: [embed], allowedMentions });
   config.statusMessageId = message.id;
+  config.statusMessageChannelId = channel.id;
   saveConfig();
 }
 
