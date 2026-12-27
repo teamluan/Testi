@@ -52,6 +52,7 @@ function saveConfig() {
 }
 
 const verificationChallenges = new Map();
+const setupRoleDrafts = new Map();
 
 function getGuildConfig(guildId) {
   if (!serverConfig[guildId]) serverConfig[guildId] = { commandRoles: {} };
@@ -238,7 +239,7 @@ function setupPanel() {
       "**Willkommen & Verlassen:** Eigene Kanäle, Texte und Bilder für Beitritt und Austritt. [User] pingt das Mitglied.\n" +
       "**RP-Steuerung:** RP-Start-/Stop-Buttons in einem Kanal und ein Status-Embed in einem zweiten Kanal, jeweils mit eigenem GIF.\n" +
       "**Logs:** Für Verifizierung, Commands, Moderation und Mitglieder jeweils einen eigenen Kanal.\n" +
-      "**Befehle:** Rollenrechte für /embed und /dm.\n" +
+      "**Befehle:** Rollenrechte für alle Slash-Commands.\n" +
       "**Moderation:** DM-Texte und Server-Einladungslink."
     )
     .setFooter({ text: "Alle Einstellungen werden dauerhaft gespeichert." });
@@ -298,7 +299,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("kick")
     .setDescription("Entfernt ein Mitglied vom Server")
-    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+    .setDefaultMemberPermissions(null)
     .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
     .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
     .setDMPermission(false)
@@ -307,7 +308,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("softkick")
     .setDescription("Sendet dem Mitglied eine Nachricht und entfernt es vom Server")
-    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+    .setDefaultMemberPermissions(null)
     .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
     .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
     .setDMPermission(false)
@@ -316,7 +317,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("ban")
     .setDescription("Sperrt ein Mitglied vom Server")
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+    .setDefaultMemberPermissions(null)
     .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
     .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
     .setDMPermission(false)
@@ -325,7 +326,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("timeout")
     .setDescription("Versetzt ein Mitglied in den Timeout")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+    .setDefaultMemberPermissions(null)
     .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
     .addIntegerOption(o => o.setName("minuten").setDescription("Dauer in Minuten (1–40320)").setMinValue(1).setMaxValue(40320).setRequired(true))
     .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
@@ -335,7 +336,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("untimeout")
     .setDescription("Hebt den Timeout eines Mitglieds auf")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+    .setDefaultMemberPermissions(null)
     .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
     .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
     .setDMPermission(false)
@@ -794,10 +795,12 @@ Der Code ist 5 Minuten gültig.` });
           ]));
         }
         if (section === "commands") {
-          return interaction.update(setupSubmenu("Befehlsrechte", "Wähle einen Befehl aus, um die erlaubten Rollen einzustellen.", [
-            make("setup:command:embed", "/embed"),
-            make("setup:command:dm", "/dm")
-          ]));
+          const editableCommands = commands.map(command => command.name).filter(name => name !== "setup");
+          return interaction.update(setupSubmenu(
+            "Befehlsrechte",
+            "Wähle einen Slash-Command aus, um festzulegen, welche Rollen ihn verwenden dürfen. Wenn keine Rolle ausgewählt ist, ist der Befehl für alle Mitglieder freigegeben. Server-Administratoren behalten immer Zugriff. /setup bleibt aus Sicherheitsgründen Administratoren vorbehalten.",
+            editableCommands.map(name => make(`setup:command:${name}`, `/${name}`))
+          ));
         }
         if (section === "moderation") {
           return interaction.update(setupSubmenu("Moderation", "Wähle aus, welche Moderationseinstellung du bearbeiten möchtest.", [
@@ -938,7 +941,7 @@ Der Code ist 5 Minuten gültig.` });
 
       if (interaction.customId.startsWith("setup:command:")) {
         const commandName = interaction.customId.split(":")[2];
-        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+        if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", ephemeral: true });
         const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
         const saved = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
         setupRoleDrafts.set(key, [...saved]);
@@ -1359,6 +1362,13 @@ Der Code ist 5 Minuten gültig.` });
 
     if (!interaction.isChatInputCommand()) return;
 
+    // Einheitliche Rollenprüfung für alle ausführbaren Slash-Commands.
+    // /setup selbst bleibt zusätzlich auf Server-Administratoren beschränkt.
+    if (interaction.commandName !== "setup" && !hasCommandAccess(interaction, interaction.commandName)) {
+      await logCommandResult(interaction, "VERWEIGERT", `Keine freigegebene Rolle für /${interaction.commandName}.`, 0xE74C3C);
+      return interaction.reply({ content: `Du hast keine Berechtigung, **/${interaction.commandName}** zu verwenden. Bitte wende dich an einen Server-Administrator.`, ephemeral: true });
+    }
+
     const moderationPermissions = {
       kick: PermissionFlagsBits.KickMembers,
       softkick: PermissionFlagsBits.KickMembers,
@@ -1369,10 +1379,7 @@ Der Code ist 5 Minuten gültig.` });
     if (moderationPermissions[interaction.commandName]) {
       const commandName = interaction.commandName;
       const requiredPermission = moderationPermissions[commandName];
-      if (!interaction.memberPermissions?.has(requiredPermission)) {
-        await logCommandResult(interaction, "VERWEIGERT", "Dem ausführenden Mitglied fehlt die erforderliche Discord-Berechtigung.", 0xE74C3C);
-        return interaction.reply({ content: "Du hast keine Berechtigung für diesen Moderationsbefehl.", ephemeral: true });
-      }
+      // Die erlaubten Rollen werden zentral über /setup > Befehle geprüft.
       const targetUser = interaction.options.getUser("person");
       const reason = interaction.options.getString("grund") || "Kein Grund angegeben";
       if (targetUser.id === interaction.user.id || targetUser.id === client.user.id) {
