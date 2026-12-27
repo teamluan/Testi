@@ -703,7 +703,13 @@ Der Code ist 5 Minuten gültig.` });
       verificationChallenges.delete(key);
       const roleNames = roles.map(role => role.name);
       await sendLog(interaction.guild, logEmbed("Mitglied verifiziert", `**Mitglied:** ${interaction.user.tag} (${interaction.user.id})\n**Rollen:** ${roleNames.join(", ")}\n**Methode:** Zufälliger 10-stelliger Code`, 0x2ECC71), "verification");
-      return interaction.reply({ content: `Erfolgreich verifiziert! Du hast folgende Rollen erhalten:\n${roles.map(role => `• **${role.name}**`).join("\n")}`, flags: MessageFlags.Ephemeral });
+      const successMessage = config.successMessage || "Erfolgreich verifiziert! Du hast folgende Rollen erhalten:\n{roles}";
+      const roleList = roles.map(role => `• **${role.name}**`).join("\n");
+      const renderedSuccessMessage = successMessage
+        .replace(/\{roles\}/gi, roleList)
+        .replace(/\{user\}/gi, interaction.user.toString())
+        .replace(/\{server\}/gi, interaction.guild.name);
+      return interaction.reply({ content: renderedSuccessMessage.slice(0, 2000), flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isButton() && interaction.customId.startsWith("setup:")) {
@@ -726,6 +732,7 @@ Der Code ist 5 Minuten gültig.` });
             make("setup:verification_toggle_dm", `Code per DM senden: ${getGuildConfig(interaction.guildId).verification.sendCodeDM === true ? "AN" : "AUS"}`, ButtonStyle.Secondary),
             make("setup:verification_channel", "Verifizierungskanal wählen"),
             make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
+            make("setup:verification_success_message", "Erfolgsnachricht bearbeiten", ButtonStyle.Secondary),
             make("setup:verification_modal_text", "Code-Eingabefenster bearbeiten", ButtonStyle.Secondary),
             make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
             make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
@@ -1020,6 +1027,7 @@ Der Code ist 5 Minuten gültig.` });
           make("setup:verification_toggle_dm", `Code per DM senden: ${verification.sendCodeDM === true ? "AN" : "AUS"}`, ButtonStyle.Secondary),
           make("setup:verification_channel", "Verifizierungskanal wählen"),
           make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
+          make("setup:verification_success_message", "Erfolgsnachricht bearbeiten", ButtonStyle.Secondary),
           make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
           make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
         ]));
@@ -1087,6 +1095,21 @@ Der Code ist 5 Minuten gültig.` });
         const labelInput = new TextInputBuilder().setCustomId("modal_label").setLabel("Text über dem Eingabefeld").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(45).setValue((config.modalInputLabel || "Gib deinen Verifizierungscode ein").slice(0, 45));
         const placeholderInput = new TextInputBuilder().setCustomId("modal_placeholder").setLabel("Platzhalter im Eingabefeld").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100).setValue((config.modalPlaceholder || "Dein Verifizierungscode").slice(0, 100));
         modal.addComponents(new ActionRowBuilder().addComponents(titleInput), new ActionRowBuilder().addComponents(labelInput), new ActionRowBuilder().addComponents(placeholderInput));
+        return interaction.showModal(modal);
+      }
+      if (interaction.customId === "setup:verification_success_message") {
+        const config = getGuildConfig(interaction.guildId).verification;
+        const modal = new ModalBuilder()
+          .setCustomId("setup:verification_success_message_modal")
+          .setTitle("Erfolgsnachricht bearbeiten");
+        const input = new TextInputBuilder()
+          .setCustomId("success_message")
+          .setLabel("Nachricht (max. 2000 Zeichen)")
+          .setStyle(TextInputStyle.Paragraph)
+          .setRequired(true)
+          .setMaxLength(2000)
+          .setValue((config.successMessage || "Erfolgreich verifiziert! Du hast folgende Rollen erhalten:\\n{roles}").slice(0, 2000));
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
         return interaction.showModal(modal);
       }
       if (interaction.customId === "setup:verification_text") {
@@ -1230,6 +1253,14 @@ Der Code ist 5 Minuten gültig.` });
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Code-Eingabefenster", "Überschrift, Feldtext und Platzhalter angepasst");
       return interaction.reply({ content: "Die Texte im Code-Eingabefenster wurden gespeichert. Die Änderung gilt ab sofort für neue Verifizierungen.", flags: MessageFlags.Ephemeral });
+    }
+    if (interaction.isModalSubmit() && interaction.customId === "setup:verification_success_message_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const config = getGuildConfig(interaction.guildId).verification;
+      config.successMessage = interaction.fields.getTextInputValue("success_message");
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Verifizierungs-Erfolgsnachricht", "Text angepasst");
+      return interaction.reply({ content: "Die Erfolgsnachricht wurde gespeichert. Sie wird Mitgliedern nach erfolgreicher Verifizierung nur privat angezeigt.", flags: MessageFlags.Ephemeral });
     }
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_text_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
