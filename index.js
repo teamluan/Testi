@@ -661,6 +661,11 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       const config = getGuildConfig(interaction.guildId).verification;
+      const verificationRoleIds = getVerificationRoleIds(config);
+      if (verificationRoleIds.length === 0) {
+        verificationChallenges.delete(key);
+        return interaction.reply({ content: "Es wurden keine Verifizierungsrollen eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
+      }
       const roles = (await Promise.all(verificationRoleIds.map(roleId => interaction.guild.roles.fetch(roleId).catch(() => null)))).filter(Boolean);
       if (roles.length !== verificationRoleIds.length) {
         verificationChallenges.delete(key);
