@@ -617,21 +617,23 @@ client.on(Events.InteractionCreate, async interaction => {
         attempts: 0
       });
 
-      // Standardmäßig wird der Code oben im Modal-Titel angezeigt.
-      // Wenn die Anzeige deaktiviert ist, erhält das Mitglied den Code stattdessen per DM.
-      if (config.showCode === false) {
+      // Die Anzeige im Modal und der zusätzliche Versand per DM sind unabhängig einstellbar.
+      // Wenn beides ausgeschaltet ist, wird der Code ersatzweise im Modal angezeigt,
+      // damit sich das Mitglied weiterhin verifizieren kann.
+      if (config.sendCodeDM === true) {
         try {
           await interaction.user.send({ content: `Dein Verifizierungscode für **${interaction.guild.name}** lautet: **${code}**
 
 Der Code ist 5 Minuten gültig.` });
         } catch {
           verificationChallenges.delete(`${interaction.guildId}:${interaction.user.id}`);
-          return interaction.reply({ content: "Deine DMs sind geschlossen. Öffne bitte deine Direktnachrichten für diesen Server und klicke erneut auf Verifizieren.", ephemeral: true });
+          return interaction.reply({ content: "Deine DMs sind geschlossen. Aktiviere deine Direktnachrichten oder lasse den DM-Versand in den Verifizierungseinstellungen ausschalten.", ephemeral: true });
         }
       }
+      const showCodeInModal = config.showCode !== false || config.sendCodeDM !== true;
       const modal = new ModalBuilder()
         .setCustomId("verify:submit")
-        .setTitle(config.showCode !== false ? `Code: ${code}` : "Verifizierung");
+        .setTitle(showCodeInModal ? `Code: ${code}` : "Verifizierung");
       const input = new TextInputBuilder()
         .setCustomId("code")
         .setLabel("Gib deinen Verifizierungscode ein")
@@ -720,6 +722,7 @@ Der Code ist 5 Minuten gültig.` });
             make("setup:verification_role", "Verifizierungsrollen wählen"),
             make("setup:verification_codes", "Eigene Verifizierungscodes festlegen", ButtonStyle.Secondary),
             make("setup:verification_toggle_code_display", `Code oben anzeigen: ${(getGuildConfig(interaction.guildId).verification.showCode !== false) ? "AN" : "AUS"}`, ButtonStyle.Secondary),
+            make("setup:verification_toggle_dm", `Code per DM senden: ${getGuildConfig(interaction.guildId).verification.sendCodeDM === true ? "AN" : "AUS"}`, ButtonStyle.Secondary),
             make("setup:verification_channel", "Verifizierungskanal wählen"),
             make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
             make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
@@ -997,17 +1000,20 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.reply({ content: "Wähle den allgemeinen Log-Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
       }
 
-      if (interaction.customId === "setup:verification_toggle_code_display") {
+      if (interaction.customId === "setup:verification_toggle_code_display" || interaction.customId === "setup:verification_toggle_dm") {
         const verification = getGuildConfig(interaction.guildId).verification;
-        verification.showCode = verification.showCode === false;
+        const isDMSetting = interaction.customId === "setup:verification_toggle_dm";
+        if (isDMSetting) verification.sendCodeDM = verification.sendCodeDM !== true;
+        else verification.showCode = verification.showCode === false;
         saveConfig();
-        const enabled = verification.showCode !== false;
-        await logSetupChange(interaction.guild, interaction.user, "Code oben im Verifizierungsfenster anzeigen", enabled ? "true" : "false");
+        const enabled = isDMSetting ? verification.sendCodeDM === true : verification.showCode !== false;
+        await logSetupChange(interaction.guild, interaction.user, isDMSetting ? "Verifizierungscode per DM senden" : "Code oben im Verifizierungsfenster anzeigen", enabled ? "true" : "false");
         const make = (id, label, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
-        return interaction.update(setupSubmenu("Verifizierung", `Code oben anzeigen ist jetzt **${enabled ? "true" : "false"}**. Klicke denselben Button erneut, um umzuschalten.`, [
+        return interaction.update(setupSubmenu("Verifizierung", `${isDMSetting ? "Code per DM senden" : "Code oben anzeigen"} ist jetzt **${enabled ? "AN" : "AUS"}**.`, [
           make("setup:verification_role", "Verifizierungsrollen wählen"),
           make("setup:verification_codes", "Eigene Verifizierungscodes festlegen", ButtonStyle.Secondary),
-          make("setup:verification_toggle_code_display", `Code oben anzeigen: ${enabled ? "true" : "false"}`, ButtonStyle.Secondary),
+          make("setup:verification_toggle_code_display", `Code oben anzeigen: ${verification.showCode !== false ? "AN" : "AUS"}`, ButtonStyle.Secondary),
+          make("setup:verification_toggle_dm", `Code per DM senden: ${verification.sendCodeDM === true ? "AN" : "AUS"}`, ButtonStyle.Secondary),
           make("setup:verification_channel", "Verifizierungskanal wählen"),
           make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
           make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
