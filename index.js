@@ -360,6 +360,7 @@ client.once(Events.ClientReady, async readyClient => {
   console.log(`Eingeloggt als ${readyClient.user.tag}`);
   await checkExpiredTimeouts();
   setInterval(() => checkExpiredTimeouts().catch(error => console.error("Timeout-Prüfung fehlgeschlagen:", error)), 30000);
+  setInterval(() => refreshRPOnlineDurations().catch(error => console.error("RP-Zeitprüfung fehlgeschlagen:", error)), 60000);
 
   try {
     // Alte globale Befehle entfernen; Server-Befehle erscheinen danach direkt.
@@ -394,6 +395,34 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
 
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
 // Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
+function formatRPDuration(milliseconds) {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
+}
+
+async function refreshRPOnlineDurations() {
+  for (const guild of client.guilds.cache.values()) {
+    const rp = getGuildConfig(guild.id).rp;
+    if (!rp?.onlineSince || !rp.statusMessageId) continue;
+    const channel = await guild.channels.fetch(rp.statusMessageChannelId || rp.statusChannelId).catch(() => null);
+    if (!channel || !channel.isTextBased()) continue;
+    const message = await channel.messages.fetch(rp.statusMessageId).catch(() => null);
+    if (!message || !message.embeds?.[0]) continue;
+    const elapsed = formatRPDuration(Date.now() - Number(rp.onlineSince));
+    const embed = EmbedBuilder.from(message.embeds[0])
+      .setFields(
+        ...message.embeds[0].fields.filter(field => field.name !== "Gesamte Online-Zeit"),
+        { name: "Gesamte Online-Zeit", value: elapsed, inline: true }
+      );
+    await message.edit({ embeds: [embed] }).catch(error => {
+      console.error("RP-Online-Zeit konnte nicht aktualisiert werden:", error.message || error);
+    });
+  }
+}
+
 async function publishRPStatus(guild, status, actor = null) {
   const config = getGuildConfig(guild.id).rp;
   if (!config?.statusChannelId) throw new Error("Es wurde noch kein RP-Status-Kanal festgelegt.");
@@ -401,6 +430,9 @@ async function publishRPStatus(guild, status, actor = null) {
   if (!channel || !channel.isTextBased() || !channel.isSendable()) throw new Error("Der RP-Status-Kanal ist nicht verfügbar.");
   const isStart = status === "start";
   const isOffline = status === "offline";
+  if (isStart) config.onlineSince = Date.now();
+  else if (status === "stop" || isOffline) config.onlineSince = null;
+  const onlineDuration = config.onlineSince ? formatRPDuration(Date.now() - Number(config.onlineSince)) : "00:00:00";
   const embed = new EmbedBuilder()
     .setColor(isStart ? 0x2ECC71 : isOffline ? 0x747F8D : 0xE74C3C)
     .setTitle(isStart ? "🟢 Roleplay gestartet" : isOffline ? "⚫ Roleplay offline" : "🔴 Roleplay beendet")
@@ -409,6 +441,7 @@ async function publishRPStatus(guild, status, actor = null) {
       : isOffline
         ? "Das Roleplay ist aktuell offline. Drücke auf „RP Start“, um es zu starten."
         : (config.stopText || "Das Roleplay ist beendet."))
+    .addFields({ name: "Gesamte Online-Zeit", value: onlineDuration, inline: true })
     .setTimestamp();
   const gif = isStart ? config.startGifUrl : isOffline ? null : config.stopGifUrl;
   if (gif) embed.setImage(gif);
