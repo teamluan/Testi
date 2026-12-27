@@ -394,7 +394,7 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
 
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
 // Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
-async function publishRPStatus(guild, status) {
+async function publishRPStatus(guild, status, actor = null) {
   const config = getGuildConfig(guild.id).rp;
   if (!config?.statusChannelId) throw new Error("Es wurde noch kein RP-Status-Kanal festgelegt.");
   const channel = await guild.channels.fetch(config.statusChannelId).catch(() => null);
@@ -440,6 +440,14 @@ async function publishRPStatus(guild, status) {
   config.statusMessageId = message.id;
   config.statusMessageChannelId = channel.id;
   saveConfig();
+  if (actor && (status === "start" || status === "stop")) {
+    await sendLog(guild, logEmbed(status === "start" ? "RP gestartet" : "RP beendet", `**Ausgeführt von:** ${actor.tag} (${actor.id})\n**Aktion:** ${status === "start" ? "RP Start" : "RP Stop"}`, status === "start" ? 0x2ECC71 : 0xE74C3C), "rp");
+  }
+}
+
+async function logSetupChange(guild, user, setting, value) {
+  if (!guild || !user) return;
+  await sendLog(guild, logEmbed("Setup geändert", `**Geändert von:** ${user.tag} (${user.id})\n**Einstellung:** ${setting}\n**Neuer Wert:** ${String(value).slice(0, 1000)}`, 0x5865F2), "setup");
 }
 
 async function sendWelcomeLeaveMessage(member, type) {
@@ -534,7 +542,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const status = interaction.customId.endsWith(":start") ? "start" : "stop";
       await interaction.deferReply({ ephemeral: true });
       try {
-        await publishRPStatus(interaction.guild, status);
+        await publishRPStatus(interaction.guild, status, interaction.user);
         return interaction.editReply({ content: status === "start" ? "RP wurde gestartet. Die vorherige Statusnachricht wurde gelöscht und eine neue gesendet." : "RP wurde gestoppt. Die vorherige Statusnachricht wurde gelöscht und eine neue gesendet." });
       } catch (error) {
         return interaction.editReply({ content: "RP-Status konnte nicht aktualisiert werden: " + error.message });
@@ -781,6 +789,7 @@ client.on(Events.InteractionCreate, async interaction => {
         delete item.imageUrl;
         item.message = type === "welcome" ? "Willkommen [User] auf unserem Server!" : "[User] hat den Server verlassen.";
         saveConfig();
+        await logSetupChange(interaction.guild, interaction.user, type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht", "deaktiviert und zurückgesetzt");
         return interaction.update({ content: type === "welcome" ? "Die Willkommensnachricht wurde deaktiviert und entfernt." : "Die Verlassensnachricht wurde deaktiviert und entfernt.", embeds: [], components: [] });
       }
 
@@ -831,6 +840,7 @@ client.on(Events.InteractionCreate, async interaction => {
           const sent = await channel.send({ embeds: [panelEmbed], components: [buttons] });
           rp.panelMessageId = sent.id;
           saveConfig();
+          await logSetupChange(interaction.guild, interaction.user, "RP-Button-Panel", `veröffentlicht in <#${channel.id}>`);
           return interaction.reply({ content: "Das RP-Button-Panel wurde in " + channel.toString() + " gesendet.", ephemeral: true });
         }
       }
@@ -841,6 +851,7 @@ client.on(Events.InteractionCreate, async interaction => {
           delete config.logChannelId;
           delete config.logChannels;
           saveConfig();
+          await logSetupChange(interaction.guild, interaction.user, "Log-Kanäle", "alle entfernt");
           return interaction.update({ content: "Alle gespeicherten Log-Kanäle wurden entfernt.", embeds: [], components: [] });
         }
         const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Join-/Leave-Logs", general: "Allgemeine Logs" };
@@ -872,6 +883,7 @@ client.on(Events.InteractionCreate, async interaction => {
         const selected = setupRoleDrafts.get(key) || [];
         getGuildConfig(interaction.guildId).commandRoles[commandName] = [...selected];
         saveConfig();
+        await logSetupChange(interaction.guild, interaction.user, `Berechtigungen für /${commandName}`, selected.length ? selected.map(id => `<@&${id}>`).join(", ") : "für alle freigegeben");
         setupRoleDrafts.delete(key);
         return interaction.update({ content: `Gespeichert! **/${commandName}** dürfen folgende Rollen verwenden:\n${selected.length ? selected.map(id => `• <@&${id}>`).join("\n") : "Keine Rollen ausgewählt – der Befehl ist für alle verfügbar."}\n\nServer-Administratoren behalten immer Zugriff.`, embeds: [], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Zurück zu Befehlen").setStyle(ButtonStyle.Secondary))] });
       }
@@ -990,6 +1002,7 @@ client.on(Events.InteractionCreate, async interaction => {
           new ButtonBuilder().setCustomId("verify:claim").setLabel("Verifizieren").setStyle(ButtonStyle.Success)
         );
         await channel.send({ embeds: [verifyEmbed], components: [verifyButton] });
+        await logSetupChange(interaction.guild, interaction.user, "Verifizierungsnachricht", `veröffentlicht in <#${channel.id}>`);
         return interaction.reply({ content: `Die Verifizierungsnachricht wurde in ${channel} veröffentlicht. Rolle: **${role.name}**.`, ephemeral: true });
       }
 
@@ -1027,6 +1040,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.imageUrl = image.url;
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Verifizierungsbild", "Bild aktualisiert");
       return interaction.reply({ content: "Bilddatei gespeichert. Klicke im Setup auf „Nachricht veröffentlichen“, damit sie angezeigt wird.", ephemeral: true });
     }
 
@@ -1036,6 +1050,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
       getGuildConfig(interaction.guildId).welcomeLeave[type].message = interaction.fields.getTextInputValue("message");
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht", "Text geändert");
       return interaction.reply({ content: "Nachricht gespeichert. [User] pingt das Mitglied.", ephemeral: true });
     }
 
@@ -1049,6 +1064,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!file.name?.toLowerCase().endsWith(".gif")) return interaction.reply({ content: "Bitte lade eine Datei mit der Endung .gif hoch.", ephemeral: true });
       getGuildConfig(interaction.guildId).rp[action === "start_gif" ? "startGifUrl" : "stopGifUrl"] = file.url;
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, action === "start_gif" ? "RP-Start-GIF" : "RP-Stop-GIF", "GIF aktualisiert");
       return interaction.reply({ content: action === "start_gif" ? "RP-Start-GIF gespeichert." : "RP-Stop-GIF gespeichert.", ephemeral: true });
     }
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:rp_text_modal:")) {
@@ -1057,6 +1073,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!["startText", "stopText"].includes(field)) return interaction.reply({ content: "Unbekannte RP-Text-Einstellung.", ephemeral: true });
       getGuildConfig(interaction.guildId).rp[field] = interaction.fields.getTextInputValue("rp_text");
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, field === "startText" ? "RP-Start-Text" : "RP-Stop-Text", "Text geändert");
       return interaction.reply({ content: "RP-Status-Text gespeichert.", ephemeral: true });
     }
 
@@ -1070,6 +1087,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", ephemeral: true });
       getGuildConfig(interaction.guildId).welcomeLeave[type].imageUrl = image.url;
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, type === "welcome" ? "Willkommensbild" : "Verlassensbild", "Bild aktualisiert");
       return interaction.reply({ content: "Bild gespeichert. Es wird unten im Embed angezeigt.", ephemeral: true });
     }
 
@@ -1077,6 +1095,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.message = interaction.fields.getTextInputValue("message");
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Verifizierungstext", "Text geändert");
       return interaction.reply({ content: "Der Verifizierungstext wurde gespeichert. Veröffentliche die Nachricht erneut, damit die Änderung sichtbar wird.", ephemeral: true });
     }
     if (interaction.isModalSubmit() && interaction.customId === "setup:moderation_templates_modal") {
@@ -1084,6 +1103,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const config = getGuildConfig(interaction.guildId);
       for (const key of ["kick", "softkick", "ban", "timeout", "timeout_end"]) config.moderationMessages[key] = interaction.fields.getTextInputValue(key);
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Moderations-DM-Vorlagen", "Vorlagen geändert");
       return interaction.reply({ content: "DM-Vorlagen gespeichert. Platzhalter: {user}, {server}, {grund}, {dauer}, {ende}, {invite}, {status}.", ephemeral: true });
     }
     if (interaction.isModalSubmit() && interaction.customId === "setup:invite_url_modal") {
@@ -1093,6 +1113,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (invite) getGuildConfig(interaction.guildId).inviteUrl = invite;
       else delete getGuildConfig(interaction.guildId).inviteUrl;
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Server-Einladungslink", invite || "entfernt");
       return interaction.reply({ content: invite ? "Einladungslink gespeichert." : "Einladungslink entfernt.", ephemeral: true });
     }
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:welcome_leave_channel_select:")) {
@@ -1101,6 +1122,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
       getGuildConfig(interaction.guildId).welcomeLeave[type].channelId = interaction.values[0];
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, type === "welcome" ? "Willkommenskanal" : "Verlassenskanal", `<#${interaction.values[0]}>`);
       return interaction.update({ content: (type === "welcome" ? "Willkommenskanal" : "Verlassenskanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
     }
 
@@ -1108,6 +1130,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.channelId = interaction.values[0];
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Verifizierungskanal", `<#${interaction.values[0]}>`);
       const channel = interaction.guild.channels.cache.get(interaction.values[0]);
       return interaction.update({ content: `Verifizierungskanal gespeichert: ${channel || `<#${interaction.values[0]}>`}. Klicke anschließend in /setup auf „Nachricht veröffentlichen“.`, components: [] });
     }
@@ -1119,6 +1142,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!field) return interaction.reply({ content: "Unbekannte RP-Kanal-Auswahl.", ephemeral: true });
       getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal", `<#${interaction.values[0]}>`);
       return interaction.update({ content: (field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
     }
 
@@ -1129,19 +1153,21 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!field) return interaction.reply({ content: "Unbekannte RP-Rollenauswahl.", ephemeral: true });
       getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, field === "startRoleOneId" ? "RP-Start-Ping-Rolle 1" : "RP-Start-Ping-Rolle 2", `<@&${interaction.values[0]}>`);
       return interaction.update({ content: (field === "startRoleOneId" ? "Erste RP-Start-Ping-Rolle" : "Zweite RP-Start-Ping-Rolle") + " gespeichert: <@&" + interaction.values[0] + ">", components: [] });
     }
 
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:log_channel_select:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen Log-Kanäle ändern.", ephemeral: true });
       const category = interaction.customId.split(":")[2];
-      const allowed = ["verification", "commands", "moderation", "members", "general"];
+      const allowed = ["verification", "commands", "moderation", "members", "rp", "setup", "general"];
       if (!allowed.includes(category)) return interaction.reply({ content: "Unbekannte Log-Kategorie.", ephemeral: true });
       const config = getGuildConfig(interaction.guildId);
       if (!config.logChannels) config.logChannels = {};
       config.logChannels[category] = interaction.values[0];
       saveConfig();
-      const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Mitglieder-Logs", general: "Allgemeine Logs" };
+      await logSetupChange(interaction.guild, interaction.user, `Log-Kanal: ${category}`, `<#${interaction.values[0]}>`);
+      const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Join-/Leave-Logs", rp: "RP-Start-/Stop-Logs", setup: "Setup-Änderungslogs", general: "Allgemeine Logs" };
       return interaction.update({ content: `Kanal für **${names[category]}** gespeichert: <#${interaction.values[0]}>`, embeds: [], components: [] });
     }
 
@@ -1170,6 +1196,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!role) return interaction.reply({ content: "Diese Rolle wurde nicht gefunden.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.roleId = roleId;
       saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Verifizierungsrolle", `<@&${roleId}>`);
       return interaction.update({ content: `Verifizierungsrolle gespeichert: **${role.name}**. Der Bot benötigt „Rollen verwalten“ und muss in der Rollenliste über dieser Rolle stehen.`, components: [] });
     }
 
