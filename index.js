@@ -59,6 +59,7 @@ function getGuildConfig(guildId) {
   if (!serverConfig[guildId].welcomeLeave) serverConfig[guildId].welcomeLeave = { welcome: { message: "Willkommen [User] auf unserem Server!" }, leave: { message: "[User] hat den Server verlassen." } };
   if (!serverConfig[guildId].welcomeLeave.welcome) serverConfig[guildId].welcomeLeave.welcome = { message: "Willkommen [User] auf unserem Server!" };
   if (!serverConfig[guildId].welcomeLeave.leave) serverConfig[guildId].welcomeLeave.leave = { message: "[User] hat den Server verlassen." };
+  if (!serverConfig[guildId].rp) serverConfig[guildId].rp = { startText: "Das Roleplay hat begonnen!", stopText: "Das Roleplay ist beendet." };
   if (!serverConfig[guildId].commandRoles) serverConfig[guildId].commandRoles = {};
   if (!serverConfig[guildId].moderationMessages) serverConfig[guildId].moderationMessages = {};
   return serverConfig[guildId];
@@ -230,6 +231,7 @@ function setupPanel() {
       "Wähle zuerst einen Bereich aus. Danach bekommst du eine eigene Auswahl mit den passenden Einstellungen.\n\n" +
       "**Verifizierung:** Rolle, Kanal, Text und Veröffentlichung.\n" +
       "**Willkommen & Verlassen:** Eigene Kanäle, Texte und Bilder für Beitritt und Austritt. [User] pingt das Mitglied.\n" +
+      "**RP-Steuerung:** RP-Start-/Stop-Buttons in einem Kanal und ein Status-Embed in einem zweiten Kanal, jeweils mit eigenem GIF.\n" +
       "**Logs:** Für Verifizierung, Commands, Moderation und Mitglieder jeweils einen eigenen Kanal.\n" +
       "**Befehle:** Rollenrechte für /embed und /dm.\n" +
       "**Moderation:** DM-Texte und Server-Einladungslink."
@@ -244,7 +246,8 @@ function setupPanel() {
   );
   const memberMessagesRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("setup:menu:welcome").setLabel("Willkommen bearbeiten").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("setup:menu:leave").setLabel("Verlassen bearbeiten").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId("setup:menu:leave").setLabel("Verlassen bearbeiten").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("setup:menu:rp").setLabel("RP-Steuerung").setStyle(ButtonStyle.Primary)
   );
   return { embeds: [embed], components: [row, memberMessagesRow], ephemeral: true };
 }
@@ -391,6 +394,29 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
 
 // Erkennt Kicks, die tatsächlich vom Bot-Konto ausgeführt wurden.
 // Dafür braucht der Bot die Serverberechtigung "Audit-Log einsehen".
+async function publishRPStatus(guild, status) {
+  const config = getGuildConfig(guild.id).rp;
+  if (!config?.statusChannelId) throw new Error("Es wurde noch kein RP-Status-Kanal festgelegt.");
+  const channel = await guild.channels.fetch(config.statusChannelId).catch(() => null);
+  if (!channel || !channel.isTextBased() || !channel.isSendable()) throw new Error("Der RP-Status-Kanal ist nicht verfügbar.");
+  const isStart = status === "start";
+  const embed = new EmbedBuilder()
+    .setColor(isStart ? 0x2ECC71 : 0xE74C3C)
+    .setTitle(isStart ? "🟢 Roleplay gestartet" : "🔴 Roleplay beendet")
+    .setDescription(isStart ? (config.startText || "Das Roleplay hat begonnen!") : (config.stopText || "Das Roleplay ist beendet."))
+    .setTimestamp();
+  const gif = isStart ? config.startGifUrl : config.stopGifUrl;
+  if (gif) embed.setImage(gif);
+  let message = config.statusMessageId ? await channel.messages.fetch(config.statusMessageId).catch(() => null) : null;
+  if (message) {
+    await message.edit({ content: null, embeds: [embed] });
+  } else {
+    message = await channel.send({ embeds: [embed] });
+    config.statusMessageId = message.id;
+    saveConfig();
+  }
+}
+
 async function sendWelcomeLeaveMessage(member, type) {
   const guildConfig = getGuildConfig(member.guild.id);
   const config = guildConfig.welcomeLeave[type];
@@ -476,6 +502,18 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.reply({ content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Bot-Setup zu öffnen.", ephemeral: true });
       }
       return interaction.reply(setupPanel());
+    }
+
+    if (interaction.isButton() && interaction.customId.startsWith("rp:control:")) {
+      if (!interaction.guild) return interaction.reply({ content: "Diese Buttons funktionieren nur auf einem Server.", ephemeral: true });
+      const status = interaction.customId.endsWith(":start") ? "start" : "stop";
+      await interaction.deferReply({ ephemeral: true });
+      try {
+        await publishRPStatus(interaction.guild, status);
+        return interaction.editReply({ content: status === "start" ? "RP wurde gestartet und der Status wurde aktualisiert." : "RP wurde gestoppt und der Status wurde aktualisiert." });
+      } catch (error) {
+        return interaction.editReply({ content: "RP-Status konnte nicht aktualisiert werden: " + error.message });
+      }
     }
 
     if (interaction.isButton() && interaction.customId === "verify:claim") {
@@ -628,6 +666,20 @@ client.on(Events.InteractionCreate, async interaction => {
             new ButtonBuilder().setCustomId("setup:welcome_leave:leave").setLabel("Verlassensnachricht").setStyle(ButtonStyle.Secondary)
           ]));
         }
+        if (section === "rp") {
+          const rp = getGuildConfig(interaction.guildId).rp;
+          return interaction.update(setupSubmenu("RP-Steuerung einrichten",
+            "Lege zwei getrennte Kanäle fest: einen für das Button-Panel und einen für das Status-Embed. Lade je ein GIF für RP-Start und RP-Stop hoch und veröffentliche danach das Panel.",
+            [
+              make("setup:rp:panel_channel", "Kanal für RP-Buttons wählen"),
+              make("setup:rp:status_channel", "Kanal für Status-Embed wählen"),
+              make("setup:rp:start_gif", "GIF für RP-Start hinzufügen", ButtonStyle.Secondary),
+              make("setup:rp:stop_gif", "GIF für RP-Stop hinzufügen", ButtonStyle.Secondary),
+              make("setup:rp:start_text", "RP-Start-Text bearbeiten", ButtonStyle.Secondary),
+              make("setup:rp:stop_text", "RP-Stop-Text bearbeiten", ButtonStyle.Secondary),
+              make("setup:rp:publish", "RP-Button-Panel senden", ButtonStyle.Success)
+            ]));
+        }
         if (section === "logs") {
           return interaction.update(setupSubmenu("Log-Einstellungen", "Wähle aus, für welche Ereignisse du einen eigenen Log-Kanal festlegen möchtest.", [
             make("setup:logcat:verification", "Verifizierungslogs"),
@@ -705,6 +757,47 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.update({ content: type === "welcome" ? "Die Willkommensnachricht wurde deaktiviert und entfernt." : "Die Verlassensnachricht wurde deaktiviert und entfernt.", embeds: [], components: [] });
       }
 
+      if (interaction.customId.startsWith("setup:rp:")) {
+        if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen die RP-Steuerung einrichten.", ephemeral: true });
+        const action = interaction.customId.split(":")[2];
+        if (action === "panel_channel" || action === "status_channel") {
+          const menu = new ChannelSelectMenuBuilder()
+            .setCustomId("setup:rp_channel_select:" + action)
+            .setPlaceholder(action === "panel_channel" ? "Kanal für RP-Buttons auswählen" : "Kanal für RP-Status-Embed auswählen")
+            .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+            .setMinValues(1).setMaxValues(1);
+          return interaction.reply({ content: "Wähle den gewünschten Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+        }
+        if (action === "start_gif" || action === "stop_gif") {
+          const field = action === "start_gif" ? "rp_start_gif" : "rp_stop_gif";
+          const upload = new FileUploadBuilder().setCustomId(field).setMinValues(1).setMaxValues(1).setFileTypes("image");
+          const label = new LabelBuilder().setLabel("GIF-Datei auswählen").setDescription("Wähle ein animiertes GIF von deinem Gerät aus.").setFileUploadComponent(upload);
+          const modal = new ModalBuilder().setCustomId("setup:rp_gif_modal:" + action).setTitle(action === "start_gif" ? "RP-Start-GIF" : "RP-Stop-GIF").addLabelComponents(label);
+          return interaction.showModal(modal);
+        }
+        if (action === "start_text" || action === "stop_text") {
+          const field = action === "start_text" ? "startText" : "stopText";
+          const modal = new ModalBuilder().setCustomId("setup:rp_text_modal:" + field).setTitle(action === "start_text" ? "RP-Start-Text" : "RP-Stop-Text");
+          const input = new TextInputBuilder().setCustomId("rp_text").setLabel("Text im Status-Embed").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1800).setValue((getGuildConfig(interaction.guildId).rp[field] || "").slice(0,1800));
+          modal.addComponents(new ActionRowBuilder().addComponents(input));
+          return interaction.showModal(modal);
+        }
+        if (action === "publish") {
+          const rp = getGuildConfig(interaction.guildId).rp;
+          if (!rp.panelChannelId || !rp.statusChannelId) return interaction.reply({ content: "Bitte wähle zuerst sowohl den Kanal für die RP-Buttons als auch den Status-Embed-Kanal aus.", ephemeral: true });
+          const channel = await interaction.guild.channels.fetch(rp.panelChannelId).catch(() => null);
+          if (!channel || !channel.isTextBased() || !channel.isSendable()) return interaction.reply({ content: "Der RP-Button-Kanal ist nicht verfügbar.", ephemeral: true });
+          const panelEmbed = new EmbedBuilder().setColor(0x5865F2).setTitle("Roleplay-Steuerung").setDescription("Nutze die Buttons, um das Roleplay zu starten oder zu beenden. Der aktuelle Status wird im festgelegten Status-Kanal aktualisiert.");
+          const buttons = new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId("rp:control:start").setLabel("RP Start").setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId("rp:control:stop").setLabel("RP Stop").setStyle(ButtonStyle.Danger)
+          );
+          const sent = await channel.send({ embeds: [panelEmbed], components: [buttons] });
+          rp.panelMessageId = sent.id;
+          saveConfig();
+          return interaction.reply({ content: "Das RP-Button-Panel wurde in " + channel.toString() + " gesendet.", ephemeral: true });
+        }
+      }
       if (interaction.customId.startsWith("setup:logcat:")) {
         const category = interaction.customId.split(":")[2];
         if (category === "remove") {
@@ -910,6 +1003,27 @@ client.on(Events.InteractionCreate, async interaction => {
       return interaction.reply({ content: "Nachricht gespeichert. [User] pingt das Mitglied.", ephemeral: true });
     }
 
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:rp_gif_modal:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const action = interaction.customId.split(":")[3];
+      const fieldId = action === "start_gif" ? "rp_start_gif" : action === "stop_gif" ? "rp_stop_gif" : null;
+      if (!fieldId) return interaction.reply({ content: "Unbekannte GIF-Auswahl.", ephemeral: true });
+      const file = interaction.fields.getUploadedFiles(fieldId)?.first();
+      if (!file || !file.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte lade eine GIF-Bilddatei hoch.", ephemeral: true });
+      if (!file.name?.toLowerCase().endsWith(".gif")) return interaction.reply({ content: "Bitte lade eine Datei mit der Endung .gif hoch.", ephemeral: true });
+      getGuildConfig(interaction.guildId).rp[action === "start_gif" ? "startGifUrl" : "stopGifUrl"] = file.url;
+      saveConfig();
+      return interaction.reply({ content: action === "start_gif" ? "RP-Start-GIF gespeichert." : "RP-Stop-GIF gespeichert.", ephemeral: true });
+    }
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:rp_text_modal:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const field = interaction.customId.split(":")[3];
+      if (!["startText", "stopText"].includes(field)) return interaction.reply({ content: "Unbekannte RP-Text-Einstellung.", ephemeral: true });
+      getGuildConfig(interaction.guildId).rp[field] = interaction.fields.getTextInputValue("rp_text");
+      saveConfig();
+      return interaction.reply({ content: "RP-Status-Text gespeichert.", ephemeral: true });
+    }
+
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:welcome_leave_image_modal:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       const type = interaction.customId.split(":")[2];
@@ -960,6 +1074,16 @@ client.on(Events.InteractionCreate, async interaction => {
       saveConfig();
       const channel = interaction.guild.channels.cache.get(interaction.values[0]);
       return interaction.update({ content: `Verifizierungskanal gespeichert: ${channel || `<#${interaction.values[0]}>`}. Klicke anschließend in /setup auf „Nachricht veröffentlichen“.`, components: [] });
+    }
+
+    if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:rp_channel_select:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const action = interaction.customId.split(":")[3];
+      const field = action === "panel_channel" ? "panelChannelId" : action === "status_channel" ? "statusChannelId" : null;
+      if (!field) return interaction.reply({ content: "Unbekannte RP-Kanal-Auswahl.", ephemeral: true });
+      getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
+      saveConfig();
+      return interaction.update({ content: (field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
     }
 
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:log_channel_select:")) {
