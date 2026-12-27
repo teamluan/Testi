@@ -1090,7 +1090,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:rp_channel_select:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const action = interaction.customId.split(":")[3];
+      const action = interaction.customId.split(":")[2];
       const field = action === "panel_channel" ? "panelChannelId" : action === "status_channel" ? "statusChannelId" : null;
       if (!field) return interaction.reply({ content: "Unbekannte RP-Kanal-Auswahl.", ephemeral: true });
       getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
@@ -1100,7 +1100,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:rp_role_select:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const action = interaction.customId.split(":")[3];
+      const action = interaction.customId.split(":")[2];
       const field = action === "role_one" ? "startRoleOneId" : action === "role_two" ? "startRoleTwoId" : null;
       if (!field) return interaction.reply({ content: "Unbekannte RP-Rollenauswahl.", ephemeral: true });
       getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
@@ -1110,7 +1110,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:log_channel_select:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen Log-Kanäle ändern.", ephemeral: true });
-      const category = interaction.customId.split(":")[3];
+      const category = interaction.customId.split(":")[2];
       const allowed = ["verification", "commands", "moderation", "members", "general"];
       if (!allowed.includes(category)) return interaction.reply({ content: "Unbekannte Log-Kategorie.", ephemeral: true });
       const config = getGuildConfig(interaction.guildId);
