@@ -1104,7 +1104,7 @@ client.on(Events.InteractionCreate, async interaction => {
     }
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:rp_text_modal:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
-      const field = interaction.customId.split(":")[3];
+      const field = interaction.customId.split(":")[2];
       if (!["startText", "stopText"].includes(field)) return interaction.reply({ content: "Unbekannte RP-Text-Einstellung.", ephemeral: true });
       getGuildConfig(interaction.guildId).rp[field] = interaction.fields.getTextInputValue("rp_text");
       saveConfig();
