@@ -621,7 +621,7 @@ client.on(Events.InteractionCreate, async interaction => {
       // festes Label, damit Discord die Komponente zuverlässig darstellen kann.
       const modal = new ModalBuilder()
         .setCustomId("verify:submit")
-        .setTitle(`Code: ${code}`);
+        .setTitle(config.showCode !== false ? `Code: ${code}` : "Verifizierung");
       const input = new TextInputBuilder()
         .setCustomId("code")
         .setLabel("Gib den angezeigten Code ein")
@@ -709,6 +709,7 @@ client.on(Events.InteractionCreate, async interaction => {
           return interaction.update(setupSubmenu("Verifizierung", "Wähle eine Einstellung aus. Jede Aktion öffnet die nächste Auswahl.", [
             make("setup:verification_role", "Verifizierungsrollen wählen"),
             make("setup:verification_codes", "Eigene Verifizierungscodes festlegen", ButtonStyle.Secondary),
+            make("setup:verification_toggle_code_display", `Code oben anzeigen: ${(getGuildConfig(interaction.guildId).verification.showCode !== false) ? "AN" : "AUS"}`, ButtonStyle.Secondary),
             make("setup:verification_channel", "Verifizierungskanal wählen"),
             make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
             make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
@@ -986,6 +987,20 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.reply({ content: "Wähle den allgemeinen Log-Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
       }
 
+      if (interaction.customId === "setup:verification_toggle_code_display") {
+        const verification = getGuildConfig(interaction.guildId).verification;
+        verification.showCode = verification.showCode === false;
+        saveConfig();
+        const enabled = verification.showCode !== false;
+        await logSetupChange(interaction.guild, interaction.user, "Code oben im Verifizierungsfenster anzeigen", enabled ? "true" : "false");
+        return interaction.update({
+          content: `Code oben anzeigen wurde auf **${enabled ? "true (AN)" : "false (AUS)"}** gesetzt.`,
+          embeds: [],
+          components: [new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId("setup:menu:verification").setLabel("Zurück zur Verifizierung").setStyle(ButtonStyle.Secondary)
+          )]
+        });
+      }
       if (interaction.customId === "setup:verification_codes") {
         const config = getGuildConfig(interaction.guildId).verification;
         const currentCodes = Array.isArray(config.codes) ? config.codes : [];
