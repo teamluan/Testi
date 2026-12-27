@@ -617,14 +617,24 @@ client.on(Events.InteractionCreate, async interaction => {
         attempts: 0
       });
 
-      // Der Code steht jetzt im Modal-Titel. Das Eingabefeld hat ein kurzes,
-      // festes Label, damit Discord die Komponente zuverlässig darstellen kann.
+      // Standardmäßig wird der Code oben im Modal-Titel angezeigt.
+      // Wenn die Anzeige deaktiviert ist, erhält das Mitglied den Code stattdessen per DM.
+      if (config.showCode === false) {
+        try {
+          await interaction.user.send({ content: `Dein Verifizierungscode für **${interaction.guild.name}** lautet: **${code}**
+
+Der Code ist 5 Minuten gültig.` });
+        } catch {
+          verificationChallenges.delete(`${interaction.guildId}:${interaction.user.id}`);
+          return interaction.reply({ content: "Deine DMs sind geschlossen. Öffne bitte deine Direktnachrichten für diesen Server und klicke erneut auf Verifizieren.", ephemeral: true });
+        }
+      }
       const modal = new ModalBuilder()
         .setCustomId("verify:submit")
         .setTitle(config.showCode !== false ? `Code: ${code}` : "Verifizierung");
       const input = new TextInputBuilder()
         .setCustomId("code")
-        .setLabel("Gib den angezeigten Code ein")
+        .setLabel("Gib deinen Verifizierungscode ein")
         .setPlaceholder("Dein Verifizierungscode")
         .setStyle(TextInputStyle.Short)
         .setMinLength(1)
