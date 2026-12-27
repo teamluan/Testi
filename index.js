@@ -407,11 +407,14 @@ async function publishRPStatus(guild, status) {
     .setTimestamp();
   const gif = isStart ? config.startGifUrl : config.stopGifUrl;
   if (gif) embed.setImage(gif);
+  const rolePings = isStart ? [config.startRoleOneId, config.startRoleTwoId].filter(Boolean) : [];
+  const pingContent = rolePings.map(id => `<@&${id}>`).join(" ") || null;
+  const allowedMentions = { roles: rolePings, parse: [] };
   let message = config.statusMessageId ? await channel.messages.fetch(config.statusMessageId).catch(() => null) : null;
   if (message) {
-    await message.edit({ content: null, embeds: [embed] });
+    await message.edit({ content: pingContent, embeds: [embed], allowedMentions });
   } else {
-    message = await channel.send({ embeds: [embed] });
+    message = await channel.send({ content: pingContent, embeds: [embed], allowedMentions });
     config.statusMessageId = message.id;
     saveConfig();
   }
@@ -673,6 +676,8 @@ client.on(Events.InteractionCreate, async interaction => {
             [
               make("setup:rp:panel_channel", "Kanal für RP-Buttons wählen"),
               make("setup:rp:status_channel", "Kanal für Status-Embed wählen"),
+              make("setup:rp:role_one", "Rolle 1 für RP-Start-Ping wählen", ButtonStyle.Secondary),
+              make("setup:rp:role_two", "Rolle 2 für RP-Start-Ping wählen", ButtonStyle.Secondary),
               make("setup:rp:start_gif", "GIF für RP-Start hinzufügen", ButtonStyle.Secondary),
               make("setup:rp:stop_gif", "GIF für RP-Stop hinzufügen", ButtonStyle.Secondary),
               make("setup:rp:start_text", "RP-Start-Text bearbeiten", ButtonStyle.Secondary),
@@ -767,6 +772,13 @@ client.on(Events.InteractionCreate, async interaction => {
             .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setMinValues(1).setMaxValues(1);
           return interaction.reply({ content: "Wähle den gewünschten Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+        }
+        if (action === "role_one" || action === "role_two") {
+          const menu = new RoleSelectMenuBuilder()
+            .setCustomId("setup:rp_role_select:" + action)
+            .setPlaceholder(action === "role_one" ? "Erste Ping-Rolle auswählen" : "Zweite Ping-Rolle auswählen")
+            .setMinValues(1).setMaxValues(1);
+          return interaction.reply({ content: "Wähle die Rolle aus, die bei RP-Start gepingt werden soll.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
         }
         if (action === "start_gif" || action === "stop_gif") {
           const field = action === "start_gif" ? "rp_start_gif" : "rp_stop_gif";
@@ -1084,6 +1096,16 @@ client.on(Events.InteractionCreate, async interaction => {
       getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
       saveConfig();
       return interaction.update({ content: (field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
+    }
+
+    if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:rp_role_select:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const action = interaction.customId.split(":")[3];
+      const field = action === "role_one" ? "startRoleOneId" : action === "role_two" ? "startRoleTwoId" : null;
+      if (!field) return interaction.reply({ content: "Unbekannte RP-Rollenauswahl.", ephemeral: true });
+      getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
+      saveConfig();
+      return interaction.update({ content: (field === "startRoleOneId" ? "Erste RP-Start-Ping-Rolle" : "Zweite RP-Start-Ping-Rolle") + " gespeichert: <@&" + interaction.values[0] + ">", components: [] });
     }
 
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:log_channel_select:")) {
