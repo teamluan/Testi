@@ -400,12 +400,17 @@ async function publishRPStatus(guild, status) {
   const channel = await guild.channels.fetch(config.statusChannelId).catch(() => null);
   if (!channel || !channel.isTextBased() || !channel.isSendable()) throw new Error("Der RP-Status-Kanal ist nicht verfügbar.");
   const isStart = status === "start";
+  const isOffline = status === "offline";
   const embed = new EmbedBuilder()
-    .setColor(isStart ? 0x2ECC71 : 0xE74C3C)
-    .setTitle(isStart ? "🟢 Roleplay gestartet" : "🔴 Roleplay beendet")
-    .setDescription(isStart ? (config.startText || "Das Roleplay hat begonnen!") : (config.stopText || "Das Roleplay ist beendet."))
+    .setColor(isStart ? 0x2ECC71 : isOffline ? 0x747F8D : 0xE74C3C)
+    .setTitle(isStart ? "🟢 Roleplay gestartet" : isOffline ? "⚫ Roleplay offline" : "🔴 Roleplay beendet")
+    .setDescription(isStart
+      ? (config.startText || "Das Roleplay hat begonnen!")
+      : isOffline
+        ? "Das Roleplay ist aktuell offline. Drücke auf „RP Start“, um es zu starten."
+        : (config.stopText || "Das Roleplay ist beendet."))
     .setTimestamp();
-  const gif = isStart ? config.startGifUrl : config.stopGifUrl;
+  const gif = isStart ? config.startGifUrl : isOffline ? null : config.stopGifUrl;
   if (gif) embed.setImage(gif);
   const rolePings = isStart ? [config.startRoleOneId, config.startRoleTwoId].filter(Boolean) : [];
   const pingContent = rolePings.map(id => `<@&${id}>`).join(" ") || null;
@@ -799,6 +804,8 @@ client.on(Events.InteractionCreate, async interaction => {
           if (!rp.panelChannelId || !rp.statusChannelId) return interaction.reply({ content: "Bitte wähle zuerst sowohl den Kanal für die RP-Buttons als auch den Status-Embed-Kanal aus.", ephemeral: true });
           const channel = await interaction.guild.channels.fetch(rp.panelChannelId).catch(() => null);
           if (!channel || !channel.isTextBased() || !channel.isSendable()) return interaction.reply({ content: "Der RP-Button-Kanal ist nicht verfügbar.", ephemeral: true });
+          // Beim Veröffentlichen direkt einen bearbeitbaren Offline-Status im Status-Kanal anlegen.
+          await publishRPStatus(interaction.guild, "offline");
           const panelEmbed = new EmbedBuilder().setColor(0x5865F2).setTitle("Roleplay-Steuerung").setDescription("Nutze die Buttons, um das Roleplay zu starten oder zu beenden. Der aktuelle Status wird im festgelegten Status-Kanal aktualisiert.");
           const buttons = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId("rp:control:start").setLabel("RP Start").setStyle(ButtonStyle.Success),
