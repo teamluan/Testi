@@ -607,7 +607,10 @@ client.on(Events.InteractionCreate, async interaction => {
       // Das Modal muss sofort geöffnet werden: Discord erlaubt dafür nur ein kurzes Antwortfenster.
       // Rollen- und Mitgliederabfragen erfolgen deshalb erst nach dem Absenden.
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-      const code = Array.from({ length: 10 }, () => alphabet[crypto.randomInt(0, alphabet.length)]).join("");
+      const configuredCodes = Array.isArray(config.codes) ? config.codes.filter(Boolean) : [];
+      const code = configuredCodes.length
+        ? configuredCodes[crypto.randomInt(0, configuredCodes.length)]
+        : Array.from({ length: 10 }, () => alphabet[crypto.randomInt(0, alphabet.length)]).join("");
       verificationChallenges.set(`${interaction.guildId}:${interaction.user.id}`, {
         code,
         expiresAt: Date.now() + 5 * 60 * 1000,
@@ -705,6 +708,7 @@ client.on(Events.InteractionCreate, async interaction => {
         if (section === "verification") {
           return interaction.update(setupSubmenu("Verifizierung", "Wähle eine Einstellung aus. Jede Aktion öffnet die nächste Auswahl.", [
             make("setup:verification_role", "Verifizierungsrollen wählen"),
+            make("setup:verification_codes", "Eigene Verifizierungscodes festlegen", ButtonStyle.Secondary),
             make("setup:verification_channel", "Verifizierungskanal wählen"),
             make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
             make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
@@ -982,6 +986,21 @@ client.on(Events.InteractionCreate, async interaction => {
         return interaction.reply({ content: "Wähle den allgemeinen Log-Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
       }
 
+      if (interaction.customId === "setup:verification_codes") {
+        const config = getGuildConfig(interaction.guildId).verification;
+        const currentCodes = Array.isArray(config.codes) ? config.codes : [];
+        const modal = new ModalBuilder().setCustomId("setup:verification_codes_modal").setTitle("Eigene Verifizierungscodes");
+        const input = new TextInputBuilder()
+          .setCustomId("codes")
+          .setLabel("Bis zu 10 Codes, durch Kommas getrennt")
+          .setPlaceholder("Habdjkse, hsnbkh, ...")
+          .setStyle(TextInputStyle.Paragraph)
+          .setRequired(false)
+          .setMaxLength(500)
+          .setValue(currentCodes.join(", ").slice(0, 500));
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal);
+      }
       if (interaction.customId === "setup:verification_role") {
         const menu = new RoleSelectMenuBuilder()
           .setCustomId("setup:verification_role_select")
@@ -1080,6 +1099,20 @@ client.on(Events.InteractionCreate, async interaction => {
           ephemeral: true
         });
       }
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId === "setup:verification_codes_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const raw = interaction.fields.getTextInputValue("codes").trim();
+      const codes = raw ? raw.split(/[,,\\n;]/).map(code => code.trim().toUpperCase()).filter(Boolean) : [];
+      if (codes.length > 10) return interaction.reply({ content: "Du kannst maximal 10 eigene Verifizierungscodes festlegen.", ephemeral: true });
+      if (codes.some(code => !/^[A-Z0-9]{1,32}$/.test(code))) return interaction.reply({ content: "Jeder Code darf nur aus 1–32 Buchstaben oder Zahlen bestehen. Trenne die Codes mit Kommas oder Zeilenumbrüchen.", ephemeral: true });
+      const uniqueCodes = [...new Set(codes)];
+      if (uniqueCodes.length !== codes.length) return interaction.reply({ content: "Jeder Verifizierungscode muss einzigartig sein. Entferne doppelte Codes.", ephemeral: true });
+      getGuildConfig(interaction.guildId).verification.codes = uniqueCodes;
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Eigene Verifizierungscodes", uniqueCodes.length ? `Codes: ${uniqueCodes.join(", ")}` : "entfernt – zufällige Codes aktiviert");
+      return interaction.reply({ content: uniqueCodes.length ? `Eigene Verifizierungscodes gespeichert.\n**Codes:** ${uniqueCodes.join(", ")}\nBei jeder Verifizierung wird einer dieser Codes zufällig ausgewählt.` : "Eigene Codes entfernt. Ab jetzt wird wieder automatisch ein zufälliger 10-stelliger Code erstellt.", ephemeral: true });
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_image_modal_submit") {
