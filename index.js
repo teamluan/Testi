@@ -721,7 +721,7 @@ client.on(Events.InteractionCreate, async interaction => {
             make("setup:logcat:commands", "Command-Logs"),
             make("setup:logcat:moderation", "Moderationslogs"),
             make("setup:logcat:members", "Join-/Leave-Logs"),
-            make("setup:logcat:rp", "RP-Start-/Stop-Logs"),
+            make("setup:logcat:rp", "Stop/Start Logs"),
             make("setup:logcat:setup", "Setup-Änderungslogs"),
             make("setup:logcat:general", "Allgemeiner Log-Kanal", ButtonStyle.Secondary),
             make("setup:logcat:remove", "Log-Kanal entfernen", ButtonStyle.Danger)
@@ -856,7 +856,7 @@ client.on(Events.InteractionCreate, async interaction => {
           await logSetupChange(interaction.guild, interaction.user, "Log-Kanäle", "alle entfernt");
           return interaction.update({ content: "Alle gespeicherten Log-Kanäle wurden entfernt.", embeds: [], components: [] });
         }
-        const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Join-/Leave-Logs", rp: "RP-Start-/Stop-Logs", setup: "Setup-Änderungslogs", general: "Allgemeine Logs" };
+        const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Join-/Leave-Logs", rp: "Stop/Start Logs", setup: "Setup-Änderungslogs", general: "Allgemeine Logs" };
         const menu = new ChannelSelectMenuBuilder()
           .setCustomId(`setup:log_channel_select:${category}`)
           .setPlaceholder(`Kanal für ${names[category] || "Logs"} auswählen`)
@@ -1169,7 +1169,7 @@ client.on(Events.InteractionCreate, async interaction => {
       config.logChannels[category] = interaction.values[0];
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, `Log-Kanal: ${category}`, `<#${interaction.values[0]}>`);
-      const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Join-/Leave-Logs", rp: "RP-Start-/Stop-Logs", setup: "Setup-Änderungslogs", general: "Allgemeine Logs" };
+      const names = { verification: "Verifizierungslogs", commands: "Command-Logs", moderation: "Moderationslogs", members: "Join-/Leave-Logs", rp: "Stop/Start Logs", setup: "Setup-Änderungslogs", general: "Allgemeine Logs" };
       return interaction.update({ content: `Kanal für **${names[category]}** gespeichert: <#${interaction.values[0]}>`, embeds: [], components: [] });
     }
 
