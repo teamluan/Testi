@@ -624,11 +624,11 @@ client.on(Events.InteractionCreate, async interaction => {
         .setTitle(`Code: ${code}`);
       const input = new TextInputBuilder()
         .setCustomId("code")
-        .setLabel("Gib den 10-stelligen Code ein")
-        .setPlaceholder("10 Buchstaben und Zahlen")
+        .setLabel("Gib den angezeigten Code ein")
+        .setPlaceholder("Dein Verifizierungscode")
         .setStyle(TextInputStyle.Short)
-        .setMinLength(10)
-        .setMaxLength(10)
+        .setMinLength(1)
+        .setMaxLength(32)
         .setRequired(true);
       modal.addComponents(new ActionRowBuilder().addComponents(input));
       try {
@@ -1104,7 +1104,7 @@ client.on(Events.InteractionCreate, async interaction => {
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_codes_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       const raw = interaction.fields.getTextInputValue("codes").trim();
-      const codes = raw ? raw.split(/[,,\\n;]/).map(code => code.trim().toUpperCase()).filter(Boolean) : [];
+      const codes = raw ? raw.split(/[,;\n]/).map(code => code.trim().toUpperCase()).filter(Boolean) : [];
       if (codes.length > 10) return interaction.reply({ content: "Du kannst maximal 10 eigene Verifizierungscodes festlegen.", ephemeral: true });
       if (codes.some(code => !/^[A-Z0-9]{1,32}$/.test(code))) return interaction.reply({ content: "Jeder Code darf nur aus 1–32 Buchstaben oder Zahlen bestehen. Trenne die Codes mit Kommas oder Zeilenumbrüchen.", ephemeral: true });
       const uniqueCodes = [...new Set(codes)];
