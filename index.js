@@ -654,7 +654,7 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       const enteredCode = interaction.fields.getTextInputValue("code").trim().toUpperCase();
-      if (enteredCode !== challenge.code) {
+      if (enteredCode !== challenge.code.toUpperCase()) {
         challenge.attempts += 1;
         if (challenge.attempts >= 5) {
           verificationChallenges.delete(key);
@@ -1104,10 +1104,10 @@ client.on(Events.InteractionCreate, async interaction => {
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_codes_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       const raw = interaction.fields.getTextInputValue("codes").trim();
-      const codes = raw ? raw.split(/[,;\n]/).map(code => code.trim().toUpperCase()).filter(Boolean) : [];
+      const codes = raw ? raw.split(/[,;\n]/).map(code => code.trim()).filter(Boolean) : [];
       if (codes.length > 10) return interaction.reply({ content: "Du kannst maximal 10 eigene Verifizierungscodes festlegen.", ephemeral: true });
-      if (codes.some(code => !/^[A-Z0-9]{1,32}$/.test(code))) return interaction.reply({ content: "Jeder Code darf nur aus 1–32 Buchstaben oder Zahlen bestehen. Trenne die Codes mit Kommas oder Zeilenumbrüchen.", ephemeral: true });
-      const uniqueCodes = [...new Set(codes)];
+      if (codes.some(code => !/^[A-Za-z0-9]{1,32}$/.test(code))) return interaction.reply({ content: "Jeder Code darf nur aus 1–32 Buchstaben oder Zahlen bestehen. Trenne die Codes mit Kommas oder Zeilenumbrüchen.", ephemeral: true });
+      const uniqueCodes = [...new Set(codes.map(code => code.toUpperCase()))].map(normalized => codes.find(code => code.toUpperCase() === normalized));
       if (uniqueCodes.length !== codes.length) return interaction.reply({ content: "Jeder Verifizierungscode muss einzigartig sein. Entferne doppelte Codes.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.codes = uniqueCodes;
       saveConfig();
