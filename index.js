@@ -1013,12 +1013,12 @@ Der Code ist 5 Minuten gültig.` });
       if (interaction.customId === "setup:verification_toggle_code_display" || interaction.customId === "setup:verification_toggle_dm") {
         const verification = getGuildConfig(interaction.guildId).verification;
         const isDMSetting = interaction.customId === "setup:verification_toggle_dm";
-        if (isDMSetting) verification.sendCodeDM = verification.sendCodeDM !== true;
-        else verification.showCode = verification.showCode === false;
-        // Mindestens ein Weg zur Code-Ausgabe muss aktiv bleiben.
-        if (verification.sendCodeDM !== true && verification.showCode === false) {
-          if (isDMSetting) verification.showCode = true;
-          else verification.sendCodeDM = true;
+        if (isDMSetting) {
+          // DM-Einstellung ausschließlich über diesen Button ändern.
+          verification.sendCodeDM = verification.sendCodeDM !== true;
+        } else {
+          // Anzeige im Eingabefenster unabhängig von der DM-Einstellung ändern.
+          verification.showCode = verification.showCode === false;
         }
         saveConfig();
         const enabled = isDMSetting ? verification.sendCodeDM === true : verification.showCode !== false;
