@@ -23,7 +23,8 @@ const {
   TextInputBuilder,
   TextInputStyle,
   AuditLogEvent,
-  PermissionFlagsBits
+  PermissionFlagsBits,
+  MessageFlags
 } = require("discord.js");
 
 const token = process.env.DISCORD_TOKEN;
@@ -225,7 +226,7 @@ function roleSettingsPanel(guild, commandName, selectedRoleIds) {
         new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Zurück").setStyle(ButtonStyle.Secondary)
       )
     ],
-    ephemeral: true
+    flags: MessageFlags.Ephemeral
   };
 }
 
@@ -255,7 +256,7 @@ function setupPanel() {
     new ButtonBuilder().setCustomId("setup:menu:leave").setLabel("Verlassen bearbeiten").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId("setup:menu:rp").setLabel("RP-Steuerung").setStyle(ButtonStyle.Primary)
   );
-  return { embeds: [embed], components: [row, memberMessagesRow], ephemeral: true };
+  return { embeds: [embed], components: [row, memberMessagesRow], flags: MessageFlags.Ephemeral };
 }
 
 function setupSubmenu(title, description, buttons) {
@@ -267,7 +268,7 @@ function setupSubmenu(title, description, buttons) {
   rows.push(new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück zum Hauptmenü").setStyle(ButtonStyle.Secondary)
   ));
-  return { embeds: [embed], components: rows, ephemeral: true };
+  return { embeds: [embed], components: rows, flags: MessageFlags.Ephemeral };
 }
 
 const commands = [
@@ -571,15 +572,15 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isChatInputCommand() && interaction.commandName === "setup") {
       if (!isServerAdmin(interaction)) {
-        return interaction.reply({ content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Bot-Setup zu öffnen.", ephemeral: true });
+        return interaction.reply({ content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Bot-Setup zu öffnen.", flags: MessageFlags.Ephemeral });
       }
       return interaction.reply(setupPanel());
     }
 
     if (interaction.isButton() && interaction.customId.startsWith("rp:control:")) {
-      if (!interaction.guild) return interaction.reply({ content: "Diese Buttons funktionieren nur auf einem Server.", ephemeral: true });
+      if (!interaction.guild) return interaction.reply({ content: "Diese Buttons funktionieren nur auf einem Server.", flags: MessageFlags.Ephemeral });
       const status = interaction.customId.endsWith(":start") ? "start" : "stop";
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       try {
         await publishRPStatus(interaction.guild, status, interaction.user);
         return interaction.editReply({ content: status === "start" ? "RP wurde gestartet. Die vorherige Statusnachricht wurde gelöscht und eine neue gesendet." : "RP wurde gestoppt. Die vorherige Statusnachricht wurde gelöscht und eine neue gesendet." });
@@ -590,19 +591,19 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.isButton() && interaction.customId === "verify:claim") {
       if (!interaction.guild || !interaction.member) {
-        return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
+        return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", flags: MessageFlags.Ephemeral });
       }
 
       const config = getGuildConfig(interaction.guildId).verification;
       const verificationRoleIds = getVerificationRoleIds(config);
       if (verificationRoleIds.length === 0) {
-        return interaction.reply({ content: "Die Verifizierung wurde noch nicht eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
+        return interaction.reply({ content: "Die Verifizierung wurde noch nicht eingerichtet. Bitte informiere das Serverteam.", flags: MessageFlags.Ephemeral });
       }
       const currentRoleIds = interaction.member.roles?.cache
         ? [...interaction.member.roles.cache.keys()]
         : (Array.isArray(interaction.member.roles) ? interaction.member.roles : []);
       if (verificationRoleIds.every(roleId => currentRoleIds.includes(roleId))) {
-        return interaction.reply({ content: "Du bist bereits verifiziert. Eine erneute Verifizierung ist nicht möglich.", ephemeral: true });
+        return interaction.reply({ content: "Du bist bereits verifiziert. Eine erneute Verifizierung ist nicht möglich.", flags: MessageFlags.Ephemeral });
       }
 
       // Das Modal muss sofort geöffnet werden: Discord erlaubt dafür nur ein kurzes Antwortfenster.
@@ -628,7 +629,7 @@ client.on(Events.InteractionCreate, async interaction => {
 Der Code ist 5 Minuten gültig.` });
         } catch {
           verificationChallenges.delete(`${interaction.guildId}:${interaction.user.id}`);
-          return interaction.reply({ content: "Deine DMs sind geschlossen. Aktiviere deine Direktnachrichten oder lasse den DM-Versand in den Verifizierungseinstellungen ausschalten.", ephemeral: true });
+          return interaction.reply({ content: "Deine DMs sind geschlossen. Aktiviere deine Direktnachrichten oder lasse den DM-Versand in den Verifizierungseinstellungen ausschalten.", flags: MessageFlags.Ephemeral });
         }
       }
       const showCodeInModal = config.showCode !== false || config.sendCodeDM !== true;
@@ -651,19 +652,19 @@ Der Code ist 5 Minuten gültig.` });
         console.error("Verifizierungsfenster konnte nicht geöffnet werden:", error);
         return interaction.reply({
           content: `Das Eingabefenster konnte nicht geöffnet werden. Discord-Fehler: ${error.message || "Unbekannt"}. Bitte klicke erneut auf Verifizieren.`,
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         }).catch(() => {});
       }
       return;
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "verify:submit") {
-      if (!interaction.guild) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", ephemeral: true });
+      if (!interaction.guild) return interaction.reply({ content: "Die Verifizierung funktioniert nur auf einem Server.", flags: MessageFlags.Ephemeral });
       const key = `${interaction.guildId}:${interaction.user.id}`;
       const challenge = verificationChallenges.get(key);
       if (!challenge || challenge.expiresAt <= Date.now()) {
         verificationChallenges.delete(key);
-        return interaction.reply({ content: "Dein Code ist abgelaufen. Klicke erneut auf „Verifizieren“, um einen neuen Code zu erhalten.", ephemeral: true });
+        return interaction.reply({ content: "Dein Code ist abgelaufen. Klicke erneut auf „Verifizieren“, um einen neuen Code zu erhalten.", flags: MessageFlags.Ephemeral });
       }
 
       const enteredCode = interaction.fields.getTextInputValue("code").trim().toUpperCase();
@@ -671,44 +672,44 @@ Der Code ist 5 Minuten gültig.` });
         challenge.attempts += 1;
         if (challenge.attempts >= 5) {
           verificationChallenges.delete(key);
-          return interaction.reply({ content: "Der Code war 5-mal falsch. Bitte starte die Verifizierung erneut, um einen neuen Code zu erhalten.", ephemeral: true });
+          return interaction.reply({ content: "Der Code war 5-mal falsch. Bitte starte die Verifizierung erneut, um einen neuen Code zu erhalten.", flags: MessageFlags.Ephemeral });
         }
-        return interaction.reply({ content: `Der Code ist leider falsch. Du hast noch ${5 - challenge.attempts} Versuch(e). Starte die Eingabe über den Button erneut.`, ephemeral: true });
+        return interaction.reply({ content: `Der Code ist leider falsch. Du hast noch ${5 - challenge.attempts} Versuch(e). Starte die Eingabe über den Button erneut.`, flags: MessageFlags.Ephemeral });
       }
 
       const config = getGuildConfig(interaction.guildId).verification;
       const verificationRoleIds = getVerificationRoleIds(config);
       if (verificationRoleIds.length === 0) {
         verificationChallenges.delete(key);
-        return interaction.reply({ content: "Es wurden keine Verifizierungsrollen eingerichtet. Bitte informiere das Serverteam.", ephemeral: true });
+        return interaction.reply({ content: "Es wurden keine Verifizierungsrollen eingerichtet. Bitte informiere das Serverteam.", flags: MessageFlags.Ephemeral });
       }
       const roles = (await Promise.all(verificationRoleIds.map(roleId => interaction.guild.roles.fetch(roleId).catch(() => null)))).filter(Boolean);
       if (roles.length !== verificationRoleIds.length) {
         verificationChallenges.delete(key);
-        return interaction.reply({ content: "Mindestens eine Verifizierungsrolle wurde nicht gefunden. Bitte informiere das Serverteam.", ephemeral: true });
+        return interaction.reply({ content: "Mindestens eine Verifizierungsrolle wurde nicht gefunden. Bitte informiere das Serverteam.", flags: MessageFlags.Ephemeral });
       }
       const botMember = await interaction.guild.members.fetchMe();
       const unassignable = roles.filter(role => role.position >= botMember.roles.highest.position);
       if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles) || unassignable.length) {
-        return interaction.reply({ content: `Der Bot kann nicht alle Verifizierungsrollen vergeben. Prüfe **Rollen verwalten** und die Rollen-Hierarchie. Nicht vergebbar: ${unassignable.map(role => role.name).join(", ") || "Berechtigung fehlt"}.`, ephemeral: true });
+        return interaction.reply({ content: `Der Bot kann nicht alle Verifizierungsrollen vergeben. Prüfe **Rollen verwalten** und die Rollen-Hierarchie. Nicht vergebbar: ${unassignable.map(role => role.name).join(", ") || "Berechtigung fehlt"}.`, flags: MessageFlags.Ephemeral });
       }
 
       const member = await interaction.guild.members.fetch(interaction.user.id);
       const missingRoles = roles.filter(role => !member.roles.cache.has(role.id));
       if (missingRoles.length === 0) {
         verificationChallenges.delete(key);
-        return interaction.reply({ content: "Du bist bereits verifiziert. Du kannst die Verifizierung nur einmal durchführen.", ephemeral: true });
+        return interaction.reply({ content: "Du bist bereits verifiziert. Du kannst die Verifizierung nur einmal durchführen.", flags: MessageFlags.Ephemeral });
       }
       await member.roles.add(missingRoles, "10-stelliger Verifizierungscode korrekt eingegeben.");
       verificationChallenges.delete(key);
       const roleNames = roles.map(role => role.name);
       await sendLog(interaction.guild, logEmbed("Mitglied verifiziert", `**Mitglied:** ${interaction.user.tag} (${interaction.user.id})\n**Rollen:** ${roleNames.join(", ")}\n**Methode:** Zufälliger 10-stelliger Code`, 0x2ECC71), "verification");
-      return interaction.reply({ content: `Erfolgreich verifiziert! Du hast folgende Rollen erhalten:\n${roles.map(role => `• **${role.name}**`).join("\n")}`, ephemeral: true });
+      return interaction.reply({ content: `Erfolgreich verifiziert! Du hast folgende Rollen erhalten:\n${roles.map(role => `• **${role.name}**`).join("\n")}`, flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isButton() && interaction.customId.startsWith("setup:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) {
-        return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
+        return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", flags: MessageFlags.Ephemeral });
       }
 
       if (interaction.customId === "setup:back") {
@@ -816,7 +817,7 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:welcome_leave:")) {
         const type = interaction.customId.split(":")[2];
-        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
         const buttons = [
           make("setup:welcome_leave_channel:" + type, "Kanal auswählen"),
           make("setup:welcome_leave_text:" + type, "Nachricht bearbeiten", ButtonStyle.Secondary),
@@ -827,17 +828,17 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:welcome_leave_channel:")) {
         const type = interaction.customId.split(":")[2];
-        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
         const menu = new ChannelSelectMenuBuilder()
           .setCustomId("setup:welcome_leave_channel_select:" + type)
           .setPlaceholder(type === "welcome" ? "Willkommenskanal auswählen" : "Verlassenskanal auswählen")
           .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
           .setMinValues(1).setMaxValues(1);
-        return interaction.reply({ content: "Wähle den Kanal für diese Nachricht aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+        return interaction.reply({ content: "Wähle den Kanal für diese Nachricht aus.", components: [new ActionRowBuilder().addComponents(menu)], flags: MessageFlags.Ephemeral });
       }
       if (interaction.customId.startsWith("setup:welcome_leave_text:")) {
         const type = interaction.customId.split(":")[2];
-        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
         const current = getGuildConfig(interaction.guildId).welcomeLeave[type].message || "";
         const modal = new ModalBuilder().setCustomId("setup:welcome_leave_text_modal:" + type).setTitle(type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht");
         const input = new TextInputBuilder().setCustomId("message").setLabel("Nachricht – [User] pingt das Mitglied").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1800).setValue(current.slice(0, 1800));
@@ -846,7 +847,7 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:welcome_leave_image:")) {
         const type = interaction.customId.split(":")[2];
-        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
         const upload = new FileUploadBuilder().setCustomId("welcome_leave_image_file").setMinValues(1).setMaxValues(1).setFileTypes("image");
         const uploadLabel = new LabelBuilder().setLabel("Bilddatei auswählen").setDescription("Das Bild wird unten im Embed angezeigt.").setFileUploadComponent(upload);
         const modal = new ModalBuilder().setCustomId("setup:welcome_leave_image_modal:" + type).setTitle(type === "welcome" ? "Willkommensbild hinzufügen" : "Verlassensbild hinzufügen").addLabelComponents(uploadLabel);
@@ -854,7 +855,7 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:welcome_leave_remove:")) {
         const type = interaction.customId.split(":")[2];
-        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+        if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
         const item = getGuildConfig(interaction.guildId).welcomeLeave[type];
         delete item.channelId;
         delete item.imageUrl;
@@ -865,7 +866,7 @@ Der Code ist 5 Minuten gültig.` });
       }
 
       if (interaction.customId.startsWith("setup:rp:")) {
-        if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen die RP-Steuerung einrichten.", ephemeral: true });
+        if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen die RP-Steuerung einrichten.", flags: MessageFlags.Ephemeral });
         const action = interaction.customId.split(":")[2];
         if (action === "panel_channel" || action === "status_channel") {
           const menu = new ChannelSelectMenuBuilder()
@@ -873,14 +874,14 @@ Der Code ist 5 Minuten gültig.` });
             .setPlaceholder(action === "panel_channel" ? "Kanal für RP-Buttons auswählen" : "Kanal für RP-Status-Embed auswählen")
             .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setMinValues(1).setMaxValues(1);
-          return interaction.reply({ content: "Wähle den gewünschten Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+          return interaction.reply({ content: "Wähle den gewünschten Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], flags: MessageFlags.Ephemeral });
         }
         if (action === "role_one" || action === "role_two") {
           const menu = new RoleSelectMenuBuilder()
             .setCustomId("setup:rp_role_select:" + action)
             .setPlaceholder(action === "role_one" ? "Erste Ping-Rolle auswählen" : "Zweite Ping-Rolle auswählen")
             .setMinValues(1).setMaxValues(1);
-          return interaction.reply({ content: "Wähle die Rolle aus, die bei RP-Start gepingt werden soll.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+          return interaction.reply({ content: "Wähle die Rolle aus, die bei RP-Start gepingt werden soll.", components: [new ActionRowBuilder().addComponents(menu)], flags: MessageFlags.Ephemeral });
         }
         if (action === "start_gif" || action === "stop_gif") {
           const field = action === "start_gif" ? "rp_start_gif" : "rp_stop_gif";
@@ -898,9 +899,9 @@ Der Code ist 5 Minuten gültig.` });
         }
         if (action === "publish") {
           const rp = getGuildConfig(interaction.guildId).rp;
-          if (!rp.panelChannelId || !rp.statusChannelId) return interaction.reply({ content: "Bitte wähle zuerst sowohl den Kanal für die RP-Buttons als auch den Status-Embed-Kanal aus.", ephemeral: true });
+          if (!rp.panelChannelId || !rp.statusChannelId) return interaction.reply({ content: "Bitte wähle zuerst sowohl den Kanal für die RP-Buttons als auch den Status-Embed-Kanal aus.", flags: MessageFlags.Ephemeral });
           const channel = await interaction.guild.channels.fetch(rp.panelChannelId).catch(() => null);
-          if (!channel || !channel.isTextBased() || !channel.isSendable()) return interaction.reply({ content: "Der RP-Button-Kanal ist nicht verfügbar.", ephemeral: true });
+          if (!channel || !channel.isTextBased() || !channel.isSendable()) return interaction.reply({ content: "Der RP-Button-Kanal ist nicht verfügbar.", flags: MessageFlags.Ephemeral });
           // Beim Veröffentlichen direkt einen bearbeitbaren Offline-Status im Status-Kanal anlegen.
           await publishRPStatus(interaction.guild, "offline");
           const panelEmbed = new EmbedBuilder().setColor(0x5865F2).setTitle("Roleplay-Steuerung").setDescription("Nutze die Buttons, um das Roleplay zu starten oder zu beenden. Bei RP Start und RP Stop wird die vorherige Statusnachricht gelöscht und eine neue gesendet.");
@@ -912,7 +913,7 @@ Der Code ist 5 Minuten gültig.` });
           rp.panelMessageId = sent.id;
           saveConfig();
           await logSetupChange(interaction.guild, interaction.user, "RP-Button-Panel", `veröffentlicht in <#${channel.id}>`);
-          return interaction.reply({ content: "Das RP-Button-Panel wurde in " + channel.toString() + " gesendet.", ephemeral: true });
+          return interaction.reply({ content: "Das RP-Button-Panel wurde in " + channel.toString() + " gesendet.", flags: MessageFlags.Ephemeral });
         }
       }
       if (interaction.customId.startsWith("setup:logcat:")) {
@@ -941,7 +942,7 @@ Der Code ist 5 Minuten gültig.` });
 
       if (interaction.customId.startsWith("setup:command:")) {
         const commandName = interaction.customId.split(":")[2];
-        if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", ephemeral: true });
+        if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", flags: MessageFlags.Ephemeral });
         const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
         const saved = getGuildConfig(interaction.guildId).commandRoles[commandName] || [];
         setupRoleDrafts.set(key, [...saved]);
@@ -949,7 +950,7 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:role_save:")) {
         const commandName = interaction.customId.split(":")[2];
-        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
         const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
         const selected = setupRoleDrafts.get(key) || [];
         getGuildConfig(interaction.guildId).commandRoles[commandName] = [...selected];
@@ -960,7 +961,7 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:role_reset:")) {
         const commandName = interaction.customId.split(":")[2];
-        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
         const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
         setupRoleDrafts.set(key, []);
         return interaction.update(roleSettingsPanel(interaction.guild, commandName, []));
@@ -981,7 +982,7 @@ Der Code ist 5 Minuten gültig.` });
             ? `Wähle die Rollen aus, die **/${commandName}** verwenden dürfen.`
             : `Für **/${commandName}** sind aktuell keine Rollen eingeschränkt. Wähle die erlaubten Rollen aus.`,
           components: [row],
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -991,7 +992,7 @@ Der Code ist 5 Minuten gültig.` });
         saveConfig();
         return interaction.reply({
           content: `Die Rechte für **/${commandName}** wurden zurückgesetzt. Der Befehl ist wieder für alle Mitglieder verfügbar. Administratoren haben immer Zugriff.`,
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -1001,7 +1002,7 @@ Der Code ist 5 Minuten gültig.` });
           .setPlaceholder("Allgemeinen Log-Kanal auswählen")
           .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
           .setMinValues(1).setMaxValues(1);
-        return interaction.reply({ content: "Wähle den allgemeinen Log-Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], ephemeral: true });
+        return interaction.reply({ content: "Wähle den allgemeinen Log-Kanal aus.", components: [new ActionRowBuilder().addComponents(menu)], flags: MessageFlags.Ephemeral });
       }
 
       if (interaction.customId === "setup:verification_toggle_code_display" || interaction.customId === "setup:verification_toggle_dm") {
@@ -1048,7 +1049,7 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.reply({
           content: "Wähle eine oder mehrere Rollen aus, die Mitglieder nach erfolgreicher Verifizierung erhalten. Der Bot benötigt **Rollen verwalten** und seine höchste Rolle muss über allen ausgewählten Rollen stehen.",
           components: [new ActionRowBuilder().addComponents(menu)],
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
       if (interaction.customId === "setup:verification_channel") {
@@ -1061,7 +1062,7 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.reply({
           content: "Wähle den Kanal, in dem die Verifizierungsnachricht erscheinen soll.",
           components: [new ActionRowBuilder().addComponents(menu)],
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
       if (interaction.customId === "setup:verification_image_help" || interaction.customId === "setup:verification_image_modal") {
@@ -1100,14 +1101,14 @@ Der Code ist 5 Minuten gültig.` });
         const config = getGuildConfig(interaction.guildId).verification;
         const verificationRoleIds = getVerificationRoleIds(config);
         if (verificationRoleIds.length === 0 || !config.channelId) {
-          return interaction.reply({ content: "Bitte wähle zuerst mindestens eine Verifizierungsrolle und einen Verifizierungskanal aus.", ephemeral: true });
+          return interaction.reply({ content: "Bitte wähle zuerst mindestens eine Verifizierungsrolle und einen Verifizierungskanal aus.", flags: MessageFlags.Ephemeral });
         }
         const channel = await interaction.guild.channels.fetch(config.channelId).catch(() => null);
         const roles = verificationRoleIds.map(roleId => interaction.guild.roles.cache.get(roleId)).filter(Boolean);
         if (!channel || !channel.isTextBased() || !channel.isSendable()) {
-          return interaction.reply({ content: "Der gespeicherte Verifizierungskanal ist nicht verfügbar oder der Bot kann dort nicht schreiben.", ephemeral: true });
+          return interaction.reply({ content: "Der gespeicherte Verifizierungskanal ist nicht verfügbar oder der Bot kann dort nicht schreiben.", flags: MessageFlags.Ephemeral });
         }
-        if (roles.length !== verificationRoleIds.length) return interaction.reply({ content: "Mindestens eine gespeicherte Verifizierungsrolle existiert nicht mehr. Wähle die Rollen erneut aus.", ephemeral: true });
+        if (roles.length !== verificationRoleIds.length) return interaction.reply({ content: "Mindestens eine gespeicherte Verifizierungsrolle existiert nicht mehr. Wähle die Rollen erneut aus.", flags: MessageFlags.Ephemeral });
         const verifyEmbed = new EmbedBuilder()
           .setColor(0x2ECC71)
           .setTitle("Server-Verifizierung")
@@ -1119,7 +1120,7 @@ Der Code ist 5 Minuten gültig.` });
         );
         await channel.send({ embeds: [verifyEmbed], components: [verifyButton] });
         await logSetupChange(interaction.guild, interaction.user, "Verifizierungsnachricht", `veröffentlicht in <#${channel.id}>`);
-        return interaction.reply({ content: `Die Verifizierungsnachricht wurde in ${channel} veröffentlicht. Rollen: ${roles.map(role => `**${role.name}**`).join(", ")}.`, ephemeral: true });
+        return interaction.reply({ content: `Die Verifizierungsnachricht wurde in ${channel} veröffentlicht. Rollen: ${roles.map(role => `**${role.name}**`).join(", ")}.`, flags: MessageFlags.Ephemeral });
       }
 
       if (interaction.customId === "setup:moderation_templates") {
@@ -1143,123 +1144,123 @@ Der Code ist 5 Minuten gültig.` });
         saveConfig();
         return interaction.reply({
           content: "Der Log-Kanal wurde entfernt. Es werden keine Logs mehr in Discord gesendet.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_codes_modal") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const raw = interaction.fields.getTextInputValue("codes").trim();
       const codes = raw ? raw.split(/[,;\n]/).map(code => code.trim()).filter(Boolean) : [];
-      if (codes.length > 10) return interaction.reply({ content: "Du kannst maximal 10 eigene Verifizierungscodes festlegen.", ephemeral: true });
-      if (codes.some(code => !/^[A-Za-z0-9]{1,32}$/.test(code))) return interaction.reply({ content: "Jeder Code darf nur aus 1–32 Buchstaben oder Zahlen bestehen. Trenne die Codes mit Kommas oder Zeilenumbrüchen.", ephemeral: true });
+      if (codes.length > 10) return interaction.reply({ content: "Du kannst maximal 10 eigene Verifizierungscodes festlegen.", flags: MessageFlags.Ephemeral });
+      if (codes.some(code => !/^[A-Za-z0-9]{1,32}$/.test(code))) return interaction.reply({ content: "Jeder Code darf nur aus 1–32 Buchstaben oder Zahlen bestehen. Trenne die Codes mit Kommas oder Zeilenumbrüchen.", flags: MessageFlags.Ephemeral });
       const uniqueCodes = [...new Set(codes.map(code => code.toUpperCase()))].map(normalized => codes.find(code => code.toUpperCase() === normalized));
-      if (uniqueCodes.length !== codes.length) return interaction.reply({ content: "Jeder Verifizierungscode muss einzigartig sein. Entferne doppelte Codes.", ephemeral: true });
+      if (uniqueCodes.length !== codes.length) return interaction.reply({ content: "Jeder Verifizierungscode muss einzigartig sein. Entferne doppelte Codes.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).verification.codes = uniqueCodes;
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Eigene Verifizierungscodes", uniqueCodes.length ? `Codes: ${uniqueCodes.join(", ")}` : "entfernt – zufällige Codes aktiviert");
-      return interaction.reply({ content: uniqueCodes.length ? `Eigene Verifizierungscodes gespeichert.\n**Codes:** ${uniqueCodes.join(", ")}\nBei jeder Verifizierung wird einer dieser Codes zufällig ausgewählt.` : "Eigene Codes entfernt. Ab jetzt wird wieder automatisch ein zufälliger 10-stelliger Code erstellt.", ephemeral: true });
+      return interaction.reply({ content: uniqueCodes.length ? `Eigene Verifizierungscodes gespeichert.\n**Codes:** ${uniqueCodes.join(", ")}\nBei jeder Verifizierung wird einer dieser Codes zufällig ausgewählt.` : "Eigene Codes entfernt. Ab jetzt wird wieder automatisch ein zufälliger 10-stelliger Code erstellt.", flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_image_modal_submit") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const uploadedFiles = interaction.fields.getUploadedFiles("verification_image_file");
       const image = uploadedFiles?.first();
-      if (!image) return interaction.reply({ content: "Du hast keine Bilddatei ausgewählt.", ephemeral: true });
-      if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", ephemeral: true });
+      if (!image) return interaction.reply({ content: "Du hast keine Bilddatei ausgewählt.", flags: MessageFlags.Ephemeral });
+      if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).verification.imageUrl = image.url;
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Verifizierungsbild", "Bild aktualisiert");
-      return interaction.reply({ content: "Bilddatei gespeichert. Klicke im Setup auf „Nachricht veröffentlichen“, damit sie angezeigt wird.", ephemeral: true });
+      return interaction.reply({ content: "Bilddatei gespeichert. Klicke im Setup auf „Nachricht veröffentlichen“, damit sie angezeigt wird.", flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:welcome_leave_text_modal:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const type = interaction.customId.split(":")[2];
-      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).welcomeLeave[type].message = interaction.fields.getTextInputValue("message");
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, type === "welcome" ? "Willkommensnachricht" : "Verlassensnachricht", "Text geändert");
-      return interaction.reply({ content: "Nachricht gespeichert. [User] pingt das Mitglied.", ephemeral: true });
+      return interaction.reply({ content: "Nachricht gespeichert. [User] pingt das Mitglied.", flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:rp_gif_modal:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const action = interaction.customId.split(":")[2];
       const fieldId = action === "start_gif" ? "rp_start_gif" : action === "stop_gif" ? "rp_stop_gif" : null;
-      if (!fieldId) return interaction.reply({ content: "Unbekannte GIF-Auswahl.", ephemeral: true });
+      if (!fieldId) return interaction.reply({ content: "Unbekannte GIF-Auswahl.", flags: MessageFlags.Ephemeral });
       const file = interaction.fields.getUploadedFiles(fieldId)?.first();
-      if (!file || !file.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte lade eine GIF-Bilddatei hoch.", ephemeral: true });
-      if (!file.name?.toLowerCase().endsWith(".gif")) return interaction.reply({ content: "Bitte lade eine Datei mit der Endung .gif hoch.", ephemeral: true });
+      if (!file || !file.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte lade eine GIF-Bilddatei hoch.", flags: MessageFlags.Ephemeral });
+      if (!file.name?.toLowerCase().endsWith(".gif")) return interaction.reply({ content: "Bitte lade eine Datei mit der Endung .gif hoch.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).rp[action === "start_gif" ? "startGifUrl" : "stopGifUrl"] = file.url;
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, action === "start_gif" ? "RP-Start-GIF" : "RP-Stop-GIF", "GIF aktualisiert");
-      return interaction.reply({ content: action === "start_gif" ? "RP-Start-GIF gespeichert." : "RP-Stop-GIF gespeichert.", ephemeral: true });
+      return interaction.reply({ content: action === "start_gif" ? "RP-Start-GIF gespeichert." : "RP-Stop-GIF gespeichert.", flags: MessageFlags.Ephemeral });
     }
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:rp_text_modal:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const field = interaction.customId.split(":")[2];
-      if (!["startText", "stopText"].includes(field)) return interaction.reply({ content: "Unbekannte RP-Text-Einstellung.", ephemeral: true });
+      if (!["startText", "stopText"].includes(field)) return interaction.reply({ content: "Unbekannte RP-Text-Einstellung.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).rp[field] = interaction.fields.getTextInputValue("rp_text");
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, field === "startText" ? "RP-Start-Text" : "RP-Stop-Text", "Text geändert");
-      return interaction.reply({ content: "RP-Status-Text gespeichert.", ephemeral: true });
+      return interaction.reply({ content: "RP-Status-Text gespeichert.", flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith("setup:welcome_leave_image_modal:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const type = interaction.customId.split(":")[2];
-      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
       const uploadedFiles = interaction.fields.getUploadedFiles("welcome_leave_image_file");
       const image = uploadedFiles?.first();
-      if (!image) return interaction.reply({ content: "Du hast keine Bilddatei ausgewählt.", ephemeral: true });
-      if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", ephemeral: true });
+      if (!image) return interaction.reply({ content: "Du hast keine Bilddatei ausgewählt.", flags: MessageFlags.Ephemeral });
+      if (!image.contentType?.startsWith("image/")) return interaction.reply({ content: "Bitte wähle eine Bilddatei aus.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).welcomeLeave[type].imageUrl = image.url;
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, type === "welcome" ? "Willkommensbild" : "Verlassensbild", "Bild aktualisiert");
-      return interaction.reply({ content: "Bild gespeichert. Es wird unten im Embed angezeigt.", ephemeral: true });
+      return interaction.reply({ content: "Bild gespeichert. Es wird unten im Embed angezeigt.", flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_modal_text_submit") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const config = getGuildConfig(interaction.guildId).verification;
       config.modalTitle = interaction.fields.getTextInputValue("modal_title").trim();
       config.modalInputLabel = interaction.fields.getTextInputValue("modal_label").trim();
       config.modalPlaceholder = interaction.fields.getTextInputValue("modal_placeholder").trim();
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Code-Eingabefenster", "Überschrift, Feldtext und Platzhalter angepasst");
-      return interaction.reply({ content: "Die Texte im Code-Eingabefenster wurden gespeichert. Die Änderung gilt ab sofort für neue Verifizierungen.", ephemeral: true });
+      return interaction.reply({ content: "Die Texte im Code-Eingabefenster wurden gespeichert. Die Änderung gilt ab sofort für neue Verifizierungen.", flags: MessageFlags.Ephemeral });
     }
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_text_modal") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).verification.message = interaction.fields.getTextInputValue("message");
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Verifizierungstext", "Text geändert");
-      return interaction.reply({ content: "Der Verifizierungstext wurde gespeichert. Veröffentliche die Nachricht erneut, damit die Änderung sichtbar wird.", ephemeral: true });
+      return interaction.reply({ content: "Der Verifizierungstext wurde gespeichert. Veröffentliche die Nachricht erneut, damit die Änderung sichtbar wird.", flags: MessageFlags.Ephemeral });
     }
     if (interaction.isModalSubmit() && interaction.customId === "setup:moderation_templates_modal") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const config = getGuildConfig(interaction.guildId);
       for (const key of ["kick", "softkick", "ban", "timeout", "timeout_end"]) config.moderationMessages[key] = interaction.fields.getTextInputValue(key);
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Moderations-DM-Vorlagen", "Vorlagen geändert");
-      return interaction.reply({ content: "DM-Vorlagen gespeichert. Platzhalter: {user}, {server}, {grund}, {dauer}, {ende}, {invite}, {status}.", ephemeral: true });
+      return interaction.reply({ content: "DM-Vorlagen gespeichert. Platzhalter: {user}, {server}, {grund}, {dauer}, {ende}, {invite}, {status}.", flags: MessageFlags.Ephemeral });
     }
     if (interaction.isModalSubmit() && interaction.customId === "setup:invite_url_modal") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const invite = interaction.fields.getTextInputValue("invite").trim();
-      if (invite && !/^https:\/\/(discord\.gg\/|discord\.com\/invite\/)[A-Za-z0-9-]+$/.test(invite)) return interaction.reply({ content: "Bitte einen gültigen Discord-Einladungslink eingeben.", ephemeral: true });
+      if (invite && !/^https:\/\/(discord\.gg\/|discord\.com\/invite\/)[A-Za-z0-9-]+$/.test(invite)) return interaction.reply({ content: "Bitte einen gültigen Discord-Einladungslink eingeben.", flags: MessageFlags.Ephemeral });
       if (invite) getGuildConfig(interaction.guildId).inviteUrl = invite;
       else delete getGuildConfig(interaction.guildId).inviteUrl;
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Server-Einladungslink", invite || "entfernt");
-      return interaction.reply({ content: invite ? "Einladungslink gespeichert." : "Einladungslink entfernt.", ephemeral: true });
+      return interaction.reply({ content: invite ? "Einladungslink gespeichert." : "Einladungslink entfernt.", flags: MessageFlags.Ephemeral });
     }
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:welcome_leave_channel_select:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const type = interaction.customId.split(":")[2];
-      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", ephemeral: true });
+      if (!["welcome", "leave"].includes(type)) return interaction.reply({ content: "Unbekannte Einstellung.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).welcomeLeave[type].channelId = interaction.values[0];
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, type === "welcome" ? "Willkommenskanal" : "Verlassenskanal", `<#${interaction.values[0]}>`);
@@ -1267,7 +1268,7 @@ Der Code ist 5 Minuten gültig.` });
     }
 
     if (interaction.isChannelSelectMenu() && interaction.customId === "setup:verification_channel_select") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).verification.channelId = interaction.values[0];
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Verifizierungskanal", `<#${interaction.values[0]}>`);
@@ -1276,10 +1277,10 @@ Der Code ist 5 Minuten gültig.` });
     }
 
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:rp_channel_select:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const action = interaction.customId.split(":")[2];
       const field = action === "panel_channel" ? "panelChannelId" : action === "status_channel" ? "statusChannelId" : null;
-      if (!field) return interaction.reply({ content: "Unbekannte RP-Kanal-Auswahl.", ephemeral: true });
+      if (!field) return interaction.reply({ content: "Unbekannte RP-Kanal-Auswahl.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal", `<#${interaction.values[0]}>`);
@@ -1287,10 +1288,10 @@ Der Code ist 5 Minuten gültig.` });
     }
 
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:rp_role_select:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const action = interaction.customId.split(":")[2];
       const field = action === "role_one" ? "startRoleOneId" : action === "role_two" ? "startRoleTwoId" : null;
-      if (!field) return interaction.reply({ content: "Unbekannte RP-Rollenauswahl.", ephemeral: true });
+      if (!field) return interaction.reply({ content: "Unbekannte RP-Rollenauswahl.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).rp[field] = interaction.values[0];
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, field === "startRoleOneId" ? "RP-Start-Ping-Rolle 1" : "RP-Start-Ping-Rolle 2", `<@&${interaction.values[0]}>`);
@@ -1298,10 +1299,10 @@ Der Code ist 5 Minuten gültig.` });
     }
 
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("setup:log_channel_select:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen Log-Kanäle ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen Log-Kanäle ändern.", flags: MessageFlags.Ephemeral });
       const category = interaction.customId.split(":")[2];
       const allowed = ["verification", "commands", "moderation", "members", "rp", "setup", "general"];
-      if (!allowed.includes(category)) return interaction.reply({ content: "Unbekannte Log-Kategorie.", ephemeral: true });
+      if (!allowed.includes(category)) return interaction.reply({ content: "Unbekannte Log-Kategorie.", flags: MessageFlags.Ephemeral });
       const config = getGuildConfig(interaction.guildId);
       if (!config.logChannels) config.logChannels = {};
       config.logChannels[category] = interaction.values[0];
@@ -1313,7 +1314,7 @@ Der Code ist 5 Minuten gültig.` });
 
     if (interaction.isChannelSelectMenu() && interaction.customId === "setup:log_channel") {
       if (!interaction.guild || !isServerAdmin(interaction)) {
-        return interaction.reply({ content: "Nur Server-Administratoren dürfen den Log-Kanal ändern.", ephemeral: true });
+        return interaction.reply({ content: "Nur Server-Administratoren dürfen den Log-Kanal ändern.", flags: MessageFlags.Ephemeral });
       }
       const logConfig = getGuildConfig(interaction.guildId);
       logConfig.logChannelId = interaction.values[0];
@@ -1330,10 +1331,10 @@ Der Code ist 5 Minuten gültig.` });
     }
 
     if (interaction.isRoleSelectMenu() && interaction.customId === "setup:verification_role_select") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const roleIds = [...new Set(interaction.values)];
       const roles = roleIds.map(roleId => interaction.guild.roles.cache.get(roleId)).filter(Boolean);
-      if (roles.length !== roleIds.length) return interaction.reply({ content: "Mindestens eine ausgewählte Rolle wurde nicht gefunden.", ephemeral: true });
+      if (roles.length !== roleIds.length) return interaction.reply({ content: "Mindestens eine ausgewählte Rolle wurde nicht gefunden.", flags: MessageFlags.Ephemeral });
       const verification = getGuildConfig(interaction.guildId).verification;
       verification.roleIds = roleIds;
       delete verification.roleId;
@@ -1343,18 +1344,18 @@ Der Code ist 5 Minuten gültig.` });
     }
 
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:role_draft:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", flags: MessageFlags.Ephemeral });
       const commandName = interaction.customId.split(":")[2];
-      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
       const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
       setupRoleDrafts.set(key, [...interaction.values]);
       return interaction.update(roleSettingsPanel(interaction.guild, commandName, interaction.values));
     }
 
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:roles:")) {
-      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", ephemeral: true });
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen diese Einstellung ändern.", flags: MessageFlags.Ephemeral });
       const commandName = interaction.customId.split(":")[2];
-      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", ephemeral: true });
+      if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
       getGuildConfig(interaction.guildId).commandRoles[commandName] = interaction.values;
       saveConfig();
       return interaction.update({ content: `Die erlaubten Rollen für **/${commandName}** wurden gespeichert.`, components: [] });
@@ -1366,7 +1367,7 @@ Der Code ist 5 Minuten gültig.` });
     // /setup selbst bleibt zusätzlich auf Server-Administratoren beschränkt.
     if (interaction.commandName !== "setup" && !hasCommandAccess(interaction, interaction.commandName)) {
       await logCommandResult(interaction, "VERWEIGERT", `Keine freigegebene Rolle für /${interaction.commandName}.`, 0xE74C3C);
-      return interaction.reply({ content: `Du hast keine Berechtigung, **/${interaction.commandName}** zu verwenden. Bitte wende dich an einen Server-Administrator.`, ephemeral: true });
+      return interaction.reply({ content: `Du hast keine Berechtigung, **/${interaction.commandName}** zu verwenden. Bitte wende dich an einen Server-Administrator.`, flags: MessageFlags.Ephemeral });
     }
 
     const moderationPermissions = {
@@ -1384,7 +1385,7 @@ Der Code ist 5 Minuten gültig.` });
       const reason = interaction.options.getString("grund") || "Kein Grund angegeben";
       if (targetUser.id === interaction.user.id || targetUser.id === client.user.id) {
         await logCommandResult(interaction, "VERWEIGERT", "Selbstmoderation oder Moderation des Bots ist nicht erlaubt.", 0xE74C3C);
-        return interaction.reply({ content: "Du kannst dich selbst oder den Bot nicht moderieren.", ephemeral: true });
+        return interaction.reply({ content: "Du kannst dich selbst oder den Bot nicht moderieren.", flags: MessageFlags.Ephemeral });
       }
 
       let targetMember;
@@ -1392,15 +1393,15 @@ Der Code ist 5 Minuten gültig.` });
         targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
         if (!targetMember) {
           await logCommandResult(interaction, "VERWEIGERT", "Das Zielmitglied ist nicht auf dem Server.", 0xE74C3C);
-          return interaction.reply({ content: "Dieses Mitglied wurde auf dem Server nicht gefunden.", ephemeral: true });
+          return interaction.reply({ content: "Dieses Mitglied wurde auf dem Server nicht gefunden.", flags: MessageFlags.Ephemeral });
         }
         if (!targetMember.moderatable && commandName !== "kick" && commandName !== "softkick") {
           await logCommandResult(interaction, "VERWEIGERT", "Das Zielmitglied kann aufgrund der Rollen-Hierarchie nicht moderiert werden.", 0xE74C3C);
-          return interaction.reply({ content: "Dieses Mitglied steht in der Rollen-Hierarchie über dem Bot oder kann nicht moderiert werden.", ephemeral: true });
+          return interaction.reply({ content: "Dieses Mitglied steht in der Rollen-Hierarchie über dem Bot oder kann nicht moderiert werden.", flags: MessageFlags.Ephemeral });
         }
         if ((commandName === "kick" || commandName === "softkick") && !targetMember.kickable) {
           await logCommandResult(interaction, "VERWEIGERT", "Das Zielmitglied kann aufgrund der Rollen-Hierarchie nicht gekickt werden.", 0xE74C3C);
-          return interaction.reply({ content: "Dieses Mitglied kann der Bot nicht kicken. Prüfe die Rollen-Hierarchie.", ephemeral: true });
+          return interaction.reply({ content: "Dieses Mitglied kann der Bot nicht kicken. Prüfe die Rollen-Hierarchie.", flags: MessageFlags.Ephemeral });
         }
       }
 
@@ -1431,10 +1432,10 @@ Der Code ist 5 Minuten gültig.` });
           await finishTimeoutNotification(interaction.guildId, targetUser.id, "von der Moderation aufgehoben");
         }
         await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Grund:** ${reason}${commandName === "timeout" ? `\n**Dauer:** ${interaction.options.getInteger("minuten")} Minuten` : ""}`, 0x2ECC71);
-        return interaction.reply({ content: `/${commandName} wurde für **${targetUser.tag}** erfolgreich ausgeführt.`, ephemeral: true });
+        return interaction.reply({ content: `/${commandName} wurde für **${targetUser.tag}** erfolgreich ausgeführt.`, flags: MessageFlags.Ephemeral });
       } catch (error) {
         await logCommandResult(interaction, "FEHLGESCHLAGEN", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Fehler:** ${error.message || "Unbekannter Fehler"}`, 0xE74C3C);
-        return interaction.reply({ content: `Der Befehl konnte nicht ausgeführt werden: ${error.message || "Unbekannter Fehler"}`, ephemeral: true });
+        return interaction.reply({ content: `Der Befehl konnte nicht ausgeführt werden: ${error.message || "Unbekannter Fehler"}`, flags: MessageFlags.Ephemeral });
       }
     }
 
@@ -1443,7 +1444,7 @@ Der Code ist 5 Minuten gültig.` });
         await logCommandResult(interaction, "VERWEIGERT", "Keine Berechtigung für /dm.", 0xE74C3C);
         return interaction.reply({
           content: "Du hast keine Berechtigung, **/dm** zu verwenden. Bitte wende dich an einen Server-Administrator.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -1453,7 +1454,7 @@ Der Code ist 5 Minuten gültig.` });
         await logCommandResult(interaction, "VERWEIGERT", "Es muss genau ein Empfänger angegeben werden.", 0xE74C3C);
         return interaction.reply({
           content: "Bitte gib entweder **person** oder **benutzer_id** an – nicht beides.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -1461,7 +1462,7 @@ Der Code ist 5 Minuten gültig.` });
         await logCommandResult(interaction, "VERWEIGERT", "Ungültige Benutzer-ID.", 0xE74C3C);
         return interaction.reply({
           content: "Die Benutzer-ID ist ungültig. Bitte kopiere die numerische Discord-ID.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -1472,7 +1473,7 @@ Der Code ist 5 Minuten gültig.` });
         await logCommandResult(interaction, "VERWEIGERT", "Die angegebene Benutzer-ID wurde nicht gefunden.", 0xE74C3C);
         return interaction.reply({
           content: "Diese Discord-Benutzer-ID konnte nicht gefunden werden.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -1486,7 +1487,7 @@ Der Code ist 5 Minuten gültig.` });
         await logCommandResult(interaction, "VERWEIGERT", "Es wurde kein Nachrichteninhalt angegeben.", 0xE74C3C);
         return interaction.reply({
           content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -1502,7 +1503,7 @@ Der Code ist 5 Minuten gültig.` });
           await logCommandResult(interaction, "VERWEIGERT", "Ungültiger Farbcode.", 0xE74C3C);
           return interaction.reply({
             content: "Ungültige Farbe. Bitte nutze einen Hex-Code wie **#2ECC71**.",
-            ephemeral: true
+            flags: MessageFlags.Ephemeral
           });
         }
         embed.setColor(parseInt(normalized, 16));
@@ -1519,14 +1520,14 @@ Der Code ist 5 Minuten gültig.` });
         await logCommandResult(interaction, "FEHLGESCHLAGEN", `DM an ${recipient.tag} konnte nicht gesendet werden: ${error.message || "Unbekannter Fehler"}`, 0xE74C3C);
         return interaction.reply({
           content: `Die Direktnachricht an **${recipient.tag}** konnte nicht gesendet werden. Möglicherweise sind DMs deaktiviert oder der Bot wurde blockiert.`,
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
       await logCommandResult(interaction, "ERFOLGREICH", `DM erfolgreich an ${recipient.tag} (${recipient.id}) gesendet.`, 0x2ECC71);
       return interaction.reply({
         content: `Die Direktnachricht wurde an **${recipient.tag}** gesendet. Der Command und Empfänger wurden im Log-Kanal protokolliert.`,
-        ephemeral: true
+        flags: MessageFlags.Ephemeral
       });
     }
 
@@ -1535,7 +1536,7 @@ Der Code ist 5 Minuten gültig.` });
         await logCommandResult(interaction, "VERWEIGERT", "Keine Berechtigung für /embed.", 0xE74C3C);
         return interaction.reply({
           content: "Du hast keine Berechtigung, **/embed** zu verwenden. Bitte wende dich an einen Server-Administrator.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
@@ -1549,13 +1550,13 @@ Der Code ist 5 Minuten gültig.` });
       if (!plainText && !title && !description && !footer && !colorInput) {
         return interaction.reply({
           content: "Bitte gib mindestens **text**, **titel**, **beschreibung**, **farbe** oder **footer** an.",
-          ephemeral: true
+          flags: MessageFlags.Ephemeral
         });
       }
 
       if (!target || !target.isTextBased() || !target.isSendable()) {
         await logCommandResult(interaction, "VERWEIGERT", "Zielkanal ist nicht beschreibbar.", 0xE74C3C);
-        return interaction.reply({ content: "In diesen Kanal kann ich keine Nachricht senden.", ephemeral: true });
+        return interaction.reply({ content: "In diesen Kanal kann ich keine Nachricht senden.", flags: MessageFlags.Ephemeral });
       }
 
       const embed = new EmbedBuilder();
@@ -1570,7 +1571,7 @@ Der Code ist 5 Minuten gültig.` });
         if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
           return interaction.reply({
             content: "Ungültige Farbe. Bitte nutze einen Hex-Code wie **#2ECC71**.",
-            ephemeral: true
+            flags: MessageFlags.Ephemeral
           });
         }
         embed.setColor(parseInt(normalized, 16));
@@ -1585,14 +1586,14 @@ Der Code ist 5 Minuten gültig.` });
         await target.send(payload);
       } catch (error) {
         await logCommandResult(interaction, "FEHLGESCHLAGEN", `Nachricht konnte in ${target} nicht gesendet werden: ${error.message || "Unbekannter Fehler"}`, 0xE74C3C);
-        return interaction.reply({ content: "Die Nachricht konnte nicht gesendet werden. Prüfe die Bot-Berechtigungen.", ephemeral: true });
+        return interaction.reply({ content: "Die Nachricht konnte nicht gesendet werden. Prüfe die Bot-Berechtigungen.", flags: MessageFlags.Ephemeral });
       }
       await logCommandResult(interaction, "ERFOLGREICH", `Nachricht wurde in ${target} gesendet.`, 0x2ECC71);
-      return interaction.reply({ content: `Deine Nachricht wurde in ${target} gesendet.`, ephemeral: true });
+      return interaction.reply({ content: `Deine Nachricht wurde in ${target} gesendet.`, flags: MessageFlags.Ephemeral });
     }
   } catch (error) {
     console.error("Fehler bei einer Interaktion:", error);
-    const message = { content: "Die Aktion ist fehlgeschlagen. Prüfe die Bot- und Kanalberechtigungen.", ephemeral: true };
+    const message = { content: "Die Aktion ist fehlgeschlagen. Prüfe die Bot- und Kanalberechtigungen.", flags: MessageFlags.Ephemeral };
     if (interaction.deferred || interaction.replied) await interaction.followUp(message).catch(() => {});
     else await interaction.reply(message).catch(() => {});
   }
