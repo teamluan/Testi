@@ -633,11 +633,11 @@ Der Code ist 5 Minuten gültig.` });
       const showCodeInModal = config.showCode !== false || config.sendCodeDM !== true;
       const modal = new ModalBuilder()
         .setCustomId("verify:submit")
-        .setTitle(showCodeInModal ? `Code: ${code}` : "Verifizierung");
+        .setTitle(showCodeInModal ? `Code: ${code}` : (config.modalTitle || "Verifizierung"));
       const input = new TextInputBuilder()
         .setCustomId("code")
-        .setLabel("Gib deinen Verifizierungscode ein")
-        .setPlaceholder("Dein Verifizierungscode")
+        .setLabel(config.modalInputLabel || "Gib deinen Verifizierungscode ein")
+        .setPlaceholder(config.modalPlaceholder || "Dein Verifizierungscode")
         .setStyle(TextInputStyle.Short)
         .setMinLength(1)
         .setMaxLength(32)
@@ -725,6 +725,7 @@ Der Code ist 5 Minuten gültig.` });
             make("setup:verification_toggle_dm", `Code per DM senden: ${getGuildConfig(interaction.guildId).verification.sendCodeDM === true ? "AN" : "AUS"}`, ButtonStyle.Secondary),
             make("setup:verification_channel", "Verifizierungskanal wählen"),
             make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
+            make("setup:verification_modal_text", "Code-Eingabefenster bearbeiten", ButtonStyle.Secondary),
             make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
             make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
           ]));
@@ -1076,6 +1077,15 @@ Der Code ist 5 Minuten gültig.` });
           .addLabelComponents(uploadLabel);
         return interaction.showModal(modal);
       }
+      if (interaction.customId === "setup:verification_modal_text") {
+        const config = getGuildConfig(interaction.guildId).verification;
+        const modal = new ModalBuilder().setCustomId("setup:verification_modal_text_submit").setTitle("Code-Eingabefenster bearbeiten");
+        const titleInput = new TextInputBuilder().setCustomId("modal_title").setLabel("Überschrift im Fenster").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(45).setValue((config.modalTitle || "Verifizierung").slice(0, 45));
+        const labelInput = new TextInputBuilder().setCustomId("modal_label").setLabel("Text über dem Eingabefeld").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(45).setValue((config.modalInputLabel || "Gib deinen Verifizierungscode ein").slice(0, 45));
+        const placeholderInput = new TextInputBuilder().setCustomId("modal_placeholder").setLabel("Platzhalter im Eingabefeld").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100).setValue((config.modalPlaceholder || "Dein Verifizierungscode").slice(0, 100));
+        modal.addComponents(new ActionRowBuilder().addComponents(titleInput), new ActionRowBuilder().addComponents(labelInput), new ActionRowBuilder().addComponents(placeholderInput));
+        return interaction.showModal(modal);
+      }
       if (interaction.customId === "setup:verification_text") {
         const config = getGuildConfig(interaction.guildId).verification;
         const modal = new ModalBuilder().setCustomId("setup:verification_text_modal").setTitle("Verifizierungstext bearbeiten");
@@ -1208,6 +1218,16 @@ Der Code ist 5 Minuten gültig.` });
       return interaction.reply({ content: "Bild gespeichert. Es wird unten im Embed angezeigt.", ephemeral: true });
     }
 
+    if (interaction.isModalSubmit() && interaction.customId === "setup:verification_modal_text_submit") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
+      const config = getGuildConfig(interaction.guildId).verification;
+      config.modalTitle = interaction.fields.getTextInputValue("modal_title").trim();
+      config.modalInputLabel = interaction.fields.getTextInputValue("modal_label").trim();
+      config.modalPlaceholder = interaction.fields.getTextInputValue("modal_placeholder").trim();
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Code-Eingabefenster", "Überschrift, Feldtext und Platzhalter angepasst");
+      return interaction.reply({ content: "Die Texte im Code-Eingabefenster wurden gespeichert. Die Änderung gilt ab sofort für neue Verifizierungen.", ephemeral: true });
+    }
     if (interaction.isModalSubmit() && interaction.customId === "setup:verification_text_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", ephemeral: true });
       getGuildConfig(interaction.guildId).verification.message = interaction.fields.getTextInputValue("message");
