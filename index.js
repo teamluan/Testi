@@ -950,7 +950,7 @@ Der Code ist 5 Minuten gültig.` });
       }
       if (interaction.customId.startsWith("setup:role_save:")) {
         const commandName = interaction.customId.split(":")[2];
-        if (!["embed", "dm"].includes(commandName)) return interaction.reply({ content: "Unbekannter Befehl.", flags: MessageFlags.Ephemeral });
+        if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", flags: MessageFlags.Ephemeral });
         const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
         const selected = setupRoleDrafts.get(key) || [];
         getGuildConfig(interaction.guildId).commandRoles[commandName] = [...selected];
@@ -1287,6 +1287,14 @@ Der Code ist 5 Minuten gültig.` });
       return interaction.update({ content: (field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
     }
 
+    if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:role_draft:")) {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const commandName = interaction.customId.split(":")[2];
+      if (!commands.some(command => command.name === commandName) || commandName === "setup") return interaction.reply({ content: "Unbekannter oder nicht bearbeitbarer Befehl.", flags: MessageFlags.Ephemeral });
+      const key = `${interaction.guildId}:${interaction.user.id}:${commandName}`;
+      setupRoleDrafts.set(key, [...interaction.values]);
+      return interaction.update(roleSettingsPanel(interaction.guild, commandName, interaction.values));
+    }
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:rp_role_select:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const action = interaction.customId.split(":")[2];
