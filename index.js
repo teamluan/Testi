@@ -619,20 +619,19 @@ client.on(Events.InteractionCreate, async interaction => {
         attempts: 0
       });
 
-      // Die Anzeige im Modal und der zusätzliche Versand per DM sind unabhängig einstellbar.
-      // Wenn beides ausgeschaltet ist, wird der Code ersatzweise im Modal angezeigt,
-      // damit sich das Mitglied weiterhin verifizieren kann.
-      if (config.sendCodeDM === true) {
+      // Wenn die Code-Anzeige oben ausgeschaltet ist, wird der Code per DM zugestellt,
+      // damit das Mitglied ihn weiterhin eingeben kann.
+      const showCodeInModal = config.showCode !== false;
+      if (config.sendCodeDM === true || !showCodeInModal) {
         try {
           await interaction.user.send({ content: `Dein Verifizierungscode für **${interaction.guild.name}** lautet: **${code}**
 
 Der Code ist 5 Minuten gültig.` });
         } catch {
           verificationChallenges.delete(`${interaction.guildId}:${interaction.user.id}`);
-          return interaction.reply({ content: "Deine DMs sind geschlossen. Aktiviere deine Direktnachrichten oder lasse den DM-Versand in den Verifizierungseinstellungen ausschalten.", flags: MessageFlags.Ephemeral });
+          return interaction.reply({ content: "Deine DMs sind geschlossen. Aktiviere deine Direktnachrichten, damit du deinen Verifizierungscode erhalten kannst.", flags: MessageFlags.Ephemeral });
         }
       }
-      const showCodeInModal = config.showCode !== false || config.sendCodeDM !== true;
       const modal = new ModalBuilder()
         .setCustomId("verify:submit")
         .setTitle(showCodeInModal ? `Code: ${code}` : (config.modalTitle || "Verifizierung"));
