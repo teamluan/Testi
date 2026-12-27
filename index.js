@@ -415,14 +415,15 @@ async function publishRPStatus(guild, status) {
   const rolePings = isStart ? [config.startRoleOneId, config.startRoleTwoId].filter(Boolean) : [];
   const pingContent = rolePings.map(id => `<@&${id}>`).join(" ") || null;
   const allowedMentions = { roles: rolePings, parse: [] };
-  let message = config.statusMessageId ? await channel.messages.fetch(config.statusMessageId).catch(() => null) : null;
-  if (message) {
-    await message.edit({ content: pingContent, embeds: [embed], allowedMentions });
-  } else {
-    message = await channel.send({ content: pingContent, embeds: [embed], allowedMentions });
-    config.statusMessageId = message.id;
-    saveConfig();
+  // Jeder Statuswechsel bekommt eine eigene Nachricht: vorherige Statusmeldung löschen,
+  // danach die neue RP-Start-/RP-Stop-Meldung senden.
+  if (config.statusMessageId) {
+    const previousMessage = await channel.messages.fetch(config.statusMessageId).catch(() => null);
+    if (previousMessage) await previousMessage.delete();
   }
+  const message = await channel.send({ content: pingContent, embeds: [embed], allowedMentions });
+  config.statusMessageId = message.id;
+  saveConfig();
 }
 
 async function sendWelcomeLeaveMessage(member, type) {
@@ -518,7 +519,7 @@ client.on(Events.InteractionCreate, async interaction => {
       await interaction.deferReply({ ephemeral: true });
       try {
         await publishRPStatus(interaction.guild, status);
-        return interaction.editReply({ content: status === "start" ? "RP wurde gestartet und der Status wurde aktualisiert." : "RP wurde gestoppt und der Status wurde aktualisiert." });
+        return interaction.editReply({ content: status === "start" ? "RP wurde gestartet. Die vorherige Statusnachricht wurde gelöscht und eine neue gesendet." : "RP wurde gestoppt. Die vorherige Statusnachricht wurde gelöscht und eine neue gesendet." });
       } catch (error) {
         return interaction.editReply({ content: "RP-Status konnte nicht aktualisiert werden: " + error.message });
       }
@@ -806,7 +807,7 @@ client.on(Events.InteractionCreate, async interaction => {
           if (!channel || !channel.isTextBased() || !channel.isSendable()) return interaction.reply({ content: "Der RP-Button-Kanal ist nicht verfügbar.", ephemeral: true });
           // Beim Veröffentlichen direkt einen bearbeitbaren Offline-Status im Status-Kanal anlegen.
           await publishRPStatus(interaction.guild, "offline");
-          const panelEmbed = new EmbedBuilder().setColor(0x5865F2).setTitle("Roleplay-Steuerung").setDescription("Nutze die Buttons, um das Roleplay zu starten oder zu beenden. Der aktuelle Status wird im festgelegten Status-Kanal aktualisiert.");
+          const panelEmbed = new EmbedBuilder().setColor(0x5865F2).setTitle("Roleplay-Steuerung").setDescription("Nutze die Buttons, um das Roleplay zu starten oder zu beenden. Bei RP Start und RP Stop wird die vorherige Statusnachricht gelöscht und eine neue gesendet.");
           const buttons = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId("rp:control:start").setLabel("RP Start").setStyle(ButtonStyle.Success),
             new ButtonBuilder().setCustomId("rp:control:stop").setLabel("RP Stop").setStyle(ButtonStyle.Danger)
