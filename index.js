@@ -1003,13 +1003,16 @@ Der Code ist 5 Minuten gültig.` });
         saveConfig();
         const enabled = verification.showCode !== false;
         await logSetupChange(interaction.guild, interaction.user, "Code oben im Verifizierungsfenster anzeigen", enabled ? "true" : "false");
-        return interaction.update({
-          content: `Code oben anzeigen wurde auf **${enabled ? "true (AN)" : "false (AUS)"}** gesetzt.`,
-          embeds: [],
-          components: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId("setup:menu:verification").setLabel("Zurück zur Verifizierung").setStyle(ButtonStyle.Secondary)
-          )]
-        });
+        const make = (id, label, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
+        return interaction.update(setupSubmenu("Verifizierung", `Code oben anzeigen ist jetzt **${enabled ? "true" : "false"}**. Klicke denselben Button erneut, um umzuschalten.`, [
+          make("setup:verification_role", "Verifizierungsrollen wählen"),
+          make("setup:verification_codes", "Eigene Verifizierungscodes festlegen", ButtonStyle.Secondary),
+          make("setup:verification_toggle_code_display", `Code oben anzeigen: ${enabled ? "true" : "false"}`, ButtonStyle.Secondary),
+          make("setup:verification_channel", "Verifizierungskanal wählen"),
+          make("setup:verification_text", "Verifizierungstext bearbeiten", ButtonStyle.Secondary),
+          make("setup:verification_image_help", "Bild hinzufügen", ButtonStyle.Secondary),
+          make("setup:verification_publish", "Nachricht veröffentlichen", ButtonStyle.Success)
+        ]));
       }
       if (interaction.customId === "setup:verification_codes") {
         const config = getGuildConfig(interaction.guildId).verification;
