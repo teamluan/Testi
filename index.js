@@ -77,9 +77,10 @@ function getGuildConfig(guildId) {
   if (!serverConfig[guildId].teamList) serverConfig[guildId].teamList = { roles: {} };
   if (!serverConfig[guildId].teamList.roles) serverConfig[guildId].teamList.roles = {};
   if (!serverConfig[guildId].teamList.appearance) serverConfig[guildId].teamList.appearance = {};
-  // Alte Einzelrollen automatisch in Arrays migrieren.
-  for (const [position, value] of Object.entries(serverConfig[guildId].teamList.roles)) {
-    if (typeof value === "string") serverConfig[guildId].teamList.roles[position] = value ? [value] : [];
+  // Bestehende Teamrollen aus den alten Positions-Zuordnungen übernehmen.
+  if (!Array.isArray(serverConfig[guildId].teamList.roleIds)) {
+    const oldRoles = serverConfig[guildId].teamList.roles || {};
+    serverConfig[guildId].teamList.roleIds = [...new Set(Object.values(oldRoles).flatMap(value => Array.isArray(value) ? value : (value ? [value] : [])))];
   }
   return serverConfig[guildId];
 }
@@ -277,62 +278,43 @@ function roleSettingsPanel(guild, commandName, selectedRoleIds) {
 }
 
 
-function teamListRolePicker(guild, selectedPosition) {
+function teamListRolePicker(guild) {
   const config = getGuildConfig(guild.id).teamList;
-  const selectedRoleIds = (config.roles[selectedPosition] || []).filter(id => guild.roles.cache.has(id));
-  const commonRole = config.commonRoleId ? guild.roles.cache.get(config.commonRoleId) : null;
-  const positions = new StringSelectMenuBuilder().setCustomId("teamlist:position").setPlaceholder("Teamposition auswählen").addOptions(TEAM_LIST_POSITIONS.map(position => ({ label: position, value: position, default: position === selectedPosition })));
-  const roles = new RoleSelectMenuBuilder().setCustomId("teamlist:role").setPlaceholder("Eine oder mehrere Rollen für diese Position").setMinValues(0).setMaxValues(25);
+  const selectedRoleIds = Array.isArray(config.roleIds) ? config.roleIds.filter(id => guild.roles.cache.has(id)) : [];
+  const selectedRoles = selectedRoleIds.map(id => guild.roles.cache.get(id)).filter(Boolean).sort((a, b) => b.position - a.position);
+  const roles = new RoleSelectMenuBuilder().setCustomId("teamlist:role").setPlaceholder("Teamrollen auswählen (Reihenfolge nach Discord)").setMinValues(0).setMaxValues(25);
   if (selectedRoleIds.length) roles.setDefaultRoles(...selectedRoleIds);
-  const commonRoles = new RoleSelectMenuBuilder().setCustomId("teamlist:common_role").setPlaceholder("Allgemeine Teamrolle auswählen").setMinValues(0).setMaxValues(1);
-  if (commonRole) commonRoles.setDefaultRoles(commonRole.id);
-  const roleSummary = selectedRoleIds.length ? selectedRoleIds.map(id => `<@&${id}>`).join(", ") : "Keine Rollen zugeordnet";
-  const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Teamliste – Rollen zuordnen")
-    .setDescription(`**Position:** ${selectedPosition}\n**Zugeordnete Rollen:** ${roleSummary}\n**Allgemeine Teamrolle:** ${commonRole || "Nicht festgelegt"}\n\nDu kannst mehrere Rollen pro Position auswählen. Die allgemeine Teamrolle wird oben mit der Gesamtzahl aller Mitglieder angezeigt.`);
-  return { embeds: [embed], components: [
-    new ActionRowBuilder().addComponents(positions),
-    new ActionRowBuilder().addComponents(roles),
-    new ActionRowBuilder().addComponents(commonRoles),
-    new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("teamlist:remove").setLabel("Positions-Zuordnung entfernen").setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId("teamlist:image").setLabel("Bild/GIF festlegen").setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück").setStyle(ButtonStyle.Secondary))
-  ], flags: MessageFlags.Ephemeral };
+  const list = selectedRoles.length ? selectedRoles.map((role, index) => (index + 1) + ". <@&" + role.id + ">").join("\n") : "Noch keine Rollen ausgewählt.";
+  const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Teamliste – Rollen auswählen")
+    .setDescription("Wähle alle Rollen aus, die in der Teamliste erscheinen sollen. Die Reihenfolge wird automatisch nach der Rollen-Hierarchie deines Discord-Servers von oben nach unten übernommen.\n\n**Aktuelle Reihenfolge:**\n" + list + "\n\nBis zu 25 Rollen. Eine leere Auswahl entfernt alle Rollen.");
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(roles), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück").setStyle(ButtonStyle.Secondary))], flags: MessageFlags.Ephemeral };
 }
-
 async function buildTeamListEmbed(guild) {
   const config = getGuildConfig(guild.id).teamList;
   await guild.members.fetch(PRESENCE_INTENT_ENABLED ? { withPresences: true } : {}).catch(() => null);
-  const commonRole = config.commonRoleId ? guild.roles.cache.get(config.commonRoleId) : null;
-  const commonMembers = commonRole ? commonRole.members.filter(member => !member.user.bot) : new Map();
-  const lines = [`**Teammitglieder gesamt: ${commonMembers.size}**`, ""];
-  for (const position of TEAM_LIST_POSITIONS) {
-    const roles = (config.roles[position] || []).map(id => guild.roles.cache.get(id)).filter(Boolean);
-    const memberMap = new Map();
-    for (const role of roles) for (const member of role.members.values()) if (!member.user.bot) memberMap.set(member.id, member);
-    const members = [...memberMap.values()];
+  const selectedRoles = (Array.isArray(config.roleIds) ? config.roleIds : []).map(id => guild.roles.cache.get(id)).filter(Boolean).sort((a, b) => b.position - a.position);
+  const lines = [];
+  if (!selectedRoles.length) lines.push("Es wurden noch keine Teamrollen ausgewählt.");
+  for (const role of selectedRoles) {
+    const members = [...role.members.values()].filter(member => !member.user.bot);
     const online = members.filter(member => member.presence?.status && member.presence.status !== "offline").length;
-    const roleMentions = roles.length ? roles.map(role => `<@&${role.id}>`).join(" / ") : `@DRP | ${position}`;
-    lines.push(`**${roleMentions} — ${online}/${members.length} online**`);
+    lines.push("**<@&" + role.id + "> — " + online + "/" + members.length + " online**");
     if (!members.length) lines.push("Keine Mitglieder");
     else {
-      const names = members.map(member => {
-        const status = member.presence?.status || "offline";
-        const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
-        return `${dot} ${member.displayName}`;
-      });
+      const names = members.map(member => { const status = member.presence?.status || "offline"; const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫"; return dot + " " + member.displayName; });
       lines.push("```\n" + names.join("\n") + "\n```");
     }
     lines.push("");
   }
   const appearance = config.appearance || {};
   const color = /^#?[0-9a-fA-F]{6}$/.test(appearance.color || "") ? parseInt((appearance.color || "").replace("#", ""), 16) : 0x5865F2;
-  const embed = new EmbedBuilder().setColor(color)
-    .setTitle((appearance.title || "DRP | Teamliste").slice(0, 256))
+  const embed = new EmbedBuilder().setColor(color).setTitle((appearance.title || "DRP | Teamliste").slice(0, 256))
     .setDescription(((appearance.description ? appearance.description + "\n\n" : "") + lines.join("\n").trim()).slice(0, 4096))
     .setFooter({ text: (appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline").slice(0, 2048) }).setTimestamp();
   const imageUrl = appearance.imageUrl || config.imageUrl;
   if (imageUrl && /^https?:\/\//i.test(imageUrl)) embed.setImage(imageUrl);
   return embed;
 }
-
 async function refreshTeamList(guild) {
   const config = getGuildConfig(guild.id).teamList;
   if (!config.channelId || !config.messageId) return;
@@ -980,7 +962,7 @@ Der Code ist 5 Minuten gültig.` });
         const panel = setupPanel();
         return interaction.update({ embeds: panel.embeds, components: panel.components });
       }
-      if (interaction.customId === "setup:teamlist:configure") return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
+      if (interaction.customId === "setup:teamlist:configure") return interaction.update(teamListRolePicker(interaction.guild));
       if (interaction.customId === "setup:teamlist:commonrole") {
         const config = getGuildConfig(interaction.guildId).teamList;
         const selected = config.commonRoleId ? interaction.guild.roles.cache.get(config.commonRoleId) : null;
@@ -1134,12 +1116,10 @@ Der Code ist 5 Minuten gültig.` });
         }
         if (section === "teamlist") {
           const teamListConfig = getGuildConfig(interaction.guildId).teamList;
-          const count = TEAM_LIST_POSITIONS.filter(position => (teamListConfig.roles[position] || []).length > 0).length;
+          const selectedCount = (teamListConfig.roleIds || []).filter(id => interaction.guild.roles.cache.has(id)).length;
           const appearance = teamListConfig.appearance || {};
-          const commonRole = teamListConfig.commonRoleId ? interaction.guild.roles.cache.get(teamListConfig.commonRoleId) : null;
-          return interaction.update(setupSubmenu("Teamliste – Einstellungen", `**Rollen:** ${count}/${TEAM_LIST_POSITIONS.length} Positionen eingerichtet\n**Allgemeine Teamrolle:** ${commonRole || "Nicht ausgewählt"}\n**Titel:** ${appearance.title || "DRP | Teamliste"}\n**Farbe:** ${appearance.color || "#5865F2"}\n**Bild/GIF:** ${(appearance.imageUrl || teamListConfig.imageUrl) ? "Eingerichtet" : "Nicht eingerichtet"}\n\nHier kannst du die komplette Teamliste gestalten, Rollen zuweisen und sie veröffentlichen.`, [
-            make("setup:teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success),
-            make("setup:teamlist:commonrole", "Allgemeine Teamrolle", ButtonStyle.Secondary),
+          return interaction.update(setupSubmenu("Teamliste – Einstellungen", "**Ausgewählte Rollen:** " + selectedCount + "/25\n**Titel:** " + (appearance.title || "DRP | Teamliste") + "\n**Farbe:** " + (appearance.color || "#5865F2") + "\n**Bild/GIF:** " + ((appearance.imageUrl || teamListConfig.imageUrl) ? "Eingerichtet" : "Nicht eingerichtet") + "\n\nWähle nur die Rollen aus. Die Liste sortiert sie automatisch von oben nach unten nach der Discord-Rollen-Hierarchie.", [
+            make("setup:teamlist:configure", "Rollen auswählen", ButtonStyle.Success),
             make("setup:teamlist:appearance", "Aussehen bearbeiten", ButtonStyle.Primary),
             make("setup:teamlist:publish", "Teamliste veröffentlichen", ButtonStyle.Success)
           ]));
@@ -1651,20 +1631,13 @@ Der Code ist 5 Minuten gültig.` });
       return interaction.update({ content: (field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
     }
 
-    if (interaction.isStringSelectMenu() && interaction.customId === "teamlist:position") {
-      if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
-      return interaction.update(teamListRolePicker(interaction.guild, interaction.values[0]));
-    }
     if (interaction.isRoleSelectMenu() && interaction.customId === "teamlist:role") {
       if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
-      const position = interaction.message.embeds[0]?.description?.match(/\*\*Position:\*\* ([^\n]+)/)?.[1];
-      if (!position || !TEAM_LIST_POSITIONS.includes(position)) return respondToInteraction(interaction, { content: "Position nicht erkannt. Öffne die Auswahl erneut.", flags: MessageFlags.Ephemeral });
       const config = getGuildConfig(interaction.guildId).teamList;
-      config.roles[position] = [...interaction.values];
-      if (!config.roles[position].length) delete config.roles[position];
+      config.roleIds = [...new Set(interaction.values)].sort((a, b) => (interaction.guild.roles.cache.get(b)?.position || 0) - (interaction.guild.roles.cache.get(a)?.position || 0));
       saveConfig();
-      await logSetupChange(interaction.guild, interaction.user, `Teamliste: ${position}`, interaction.values.length ? interaction.values.map(id => `<@&${id}>`).join(", ") : "Zuordnung entfernt");
-      return interaction.update(teamListRolePicker(interaction.guild, position));
+      await logSetupChange(interaction.guild, interaction.user, "Teamliste: Rollen", config.roleIds.length ? config.roleIds.map(id => "<@&" + id + ">").join(", ") : "Alle Rollen entfernt");
+      return interaction.update(teamListRolePicker(interaction.guild));
     }
     if (interaction.isRoleSelectMenu() && interaction.customId === "teamlist:common_role") {
       if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
