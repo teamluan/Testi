@@ -115,7 +115,7 @@ async function logCommandResult(interaction, status, message, color) {
 const DEFAULT_MODERATION_MESSAGES = {
   kick: "Hallo {user}, du wurdest von **{server}** gekickt.\n**Grund:** {grund}\n\nServer-Link: {invite}",
   softkick: "Hallo {user}, du wurdest von **{server}** entfernt.\n**Grund:** {grund}\n\nServer-Link: {invite}",
-  ban: "Hallo {user}, du wurdest von **{server}** gebannt.\n**Grund:** {grund}",
+  ban: "Hallo {user}, du wurdest von **{server}** gebannt.\n**Grund:** {grund}\n**Dauer:** {dauer}", "ban template
   timeout: "Hallo {user}, du hast auf **{server}** einen Timeout erhalten.\n**Grund:** {grund}\n**Dauer:** {dauer}\n**Ende:** {ende}",
   timeout_end: "Hallo {user}, dein Timeout auf **{server}** ist {status}.\nDu kannst wieder normal am Server teilnehmen."
 };
@@ -130,7 +130,7 @@ async function sendModerationDM(user, guild, key, values = {}) {
   const invite = values.invite || getGuildConfig(guild.id).inviteUrl || "Kein Einladungslink hinterlegt";
   const content = fillModerationTemplate(moderationTemplate(guild, key), {
     user: user.username, server: guild.name, grund: "Kein Grund angegeben",
-    dauer: "Nicht angegeben", ende: "Nicht angegeben", invite, status: "beendet", ...values
+    dauer: key === "ban" ? "Permanent" : "Nicht angegeben", ende: "Nicht angegeben", invite, status: "beendet", ...values
   });
   const titles = {
     kick: "Du wurdest vom Server entfernt",
@@ -186,6 +186,27 @@ async function checkExpiredTimeouts() {
     for (const [userId, record] of Object.entries(pending)) {
       if (Number(record.endAt) <= Date.now()) {
         await finishTimeoutNotification(guildId, userId, "abgelaufen");
+      }
+    }
+  }
+}
+
+async function checkExpiredBans() {
+  for (const [guildId, config] of Object.entries(serverConfig)) {
+    const pending = config.temporaryBans || {};
+    for (const [userId, record] of Object.entries(pending)) {
+      if (Number(record.endAt) > Date.now()) continue;
+      const guild = client.guilds.cache.get(guildId);
+      if (!guild) continue;
+      try {
+        await guild.bans.remove(userId, "Zeitlich begrenzter Bann abgelaufen");
+        delete pending[userId];
+        config.temporaryBans = pending;
+        saveConfig();
+        await sendLog(guild, logEmbed("Zeitlich begrenzter Bann abgelaufen", `**Mitglied-ID:** ${userId}\n**Dauer:** ${record.durationLabel || "Zeitlich begrenzt"}\nDer Bann wurde automatisch aufgehoben.`, 0x2ECC71), "moderation");
+      } catch (error) {
+        console.error(`Automatische Entbannung für ${userId} fehlgeschlagen:`, error.message || error);
+        await sendLog(guild, logEmbed("Automatische Entbannung fehlgeschlagen", `**Mitglied-ID:** ${userId}\n**Fehler:** ${error.message || "Unbekannter Fehler"}`, 0xE74C3C), "moderation");
       }
     }
   }
@@ -320,6 +341,12 @@ const commands = [
     .setDescription("Sperrt ein Mitglied vom Server")
     .setDefaultMemberPermissions(null)
     .addUserOption(o => o.setName("person").setDescription("Mitglied").setRequired(true))
+    .addStringOption(o => o.setName("dauer").setDescription("Bann-Dauer").addChoices(
+      { name: "Permanent", value: "permanent" },
+      { name: "1 Tag", value: "1d" },
+      { name: "7 Tage", value: "7d" },
+      { name: "30 Tage", value: "30d" }
+    ).setRequired(false))
     .addStringOption(o => o.setName("grund").setDescription("Grund").setMaxLength(400).setRequired(false))
     .setDMPermission(false)
     .toJSON(),
@@ -386,7 +413,9 @@ async function registerGuildCommands(guild, applicationId) {
 client.once(Events.ClientReady, async readyClient => {
   console.log(`Eingeloggt als ${readyClient.user.tag}`);
   await checkExpiredTimeouts();
+  await checkExpiredBans();
   setInterval(() => checkExpiredTimeouts().catch(error => console.error("Timeout-Prüfung fehlgeschlagen:", error)), 30000);
+  setInterval(() => checkExpiredBans().catch(error => console.error("Bann-Prüfung fehlgeschlagen:", error)), 30000);
   setInterval(() => refreshRPOnlineDurations().catch(error => console.error("RP-Zeitprüfung fehlgeschlagen:", error)), 60000);
 
   try {
@@ -626,7 +655,8 @@ client.on(Events.GuildBanAdd, async ban => {
     if (!entry || entry.executor?.id === client.user.id) return;
 
     await sendModerationDM(ban.user, ban.guild, "ban", {
-      grund: entry.reason || "Kein Grund angegeben"
+      grund: entry.reason || "Kein Grund angegeben",
+      dauer: "Permanent"
     });
     await sendLog(ban.guild, logEmbed(
       "Manueller Bann",
@@ -1607,8 +1637,27 @@ Der Code ist 5 Minuten gültig.` });
           await targetMember.kick(reason);
         } else if (commandName === "ban") {
           if (!interaction.guild.members.me?.permissions.has(PermissionFlagsBits.BanMembers)) throw new Error("Dem Bot fehlt die Berechtigung Mitglieder bannen.");
-          await sendModerationDM(targetUser, interaction.guild, "ban", { grund: reason });
+          const banDuration = interaction.options.getString("dauer") || "permanent";
+          const banDurations = {
+            permanent: { label: "Permanent", milliseconds: null },
+            "1d": { label: "1 Tag", milliseconds: 24 * 60 * 60 * 1000 },
+            "7d": { label: "7 Tage", milliseconds: 7 * 24 * 60 * 60 * 1000 },
+            "30d": { label: "30 Tage", milliseconds: 30 * 24 * 60 * 60 * 1000 }
+          };
+          const selectedDuration = banDurations[banDuration] || banDurations.permanent;
+          await sendModerationDM(targetUser, interaction.guild, "ban", { grund: reason, dauer: selectedDuration.label });
           await interaction.guild.members.ban(targetUser.id, { reason });
+          const config = getGuildConfig(interaction.guildId);
+          if (!config.temporaryBans) config.temporaryBans = {};
+          if (selectedDuration.milliseconds) {
+            config.temporaryBans[targetUser.id] = {
+              endAt: Date.now() + selectedDuration.milliseconds,
+              durationLabel: selectedDuration.label
+            };
+          } else {
+            delete config.temporaryBans[targetUser.id];
+          }
+          saveConfig();
         } else if (commandName === "timeout") {
           if (!targetMember.moderatable) throw new Error("Das Mitglied kann nicht in Timeout gesetzt werden (Rollen-Hierarchie).");
           const minutes = interaction.options.getInteger("minuten", true);
@@ -1624,7 +1673,7 @@ Der Code ist 5 Minuten gültig.` });
           await targetMember.timeout(null, reason);
           await finishTimeoutNotification(interaction.guildId, targetUser.id, "von der Moderation aufgehoben");
         }
-        await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Grund:** ${reason}${commandName === "timeout" ? `\n**Dauer:** ${interaction.options.getInteger("minuten")} Minuten` : ""}`, 0x2ECC71);
+        await logCommandResult(interaction, "ERFOLGREICH", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Grund:** ${reason}${commandName === "timeout" ? `\n**Dauer:** ${interaction.options.getInteger("minuten")} Minuten` : commandName === "ban" ? `\n**Dauer:** ${({ permanent: "Permanent", "1d": "1 Tag", "7d": "7 Tage", "30d": "30 Tage" })[interaction.options.getString("dauer") || "permanent"]}` : ""}`, 0x2ECC71);
         return interaction.reply({ content: `/${commandName} wurde für **${targetUser.tag}** erfolgreich ausgeführt.`, flags: MessageFlags.Ephemeral });
       } catch (error) {
         await logCommandResult(interaction, "FEHLGESCHLAGEN", `**Ziel:** ${targetUser.tag} (${targetUser.id})\n**Fehler:** ${error.message || "Unbekannter Fehler"}`, 0xE74C3C);
