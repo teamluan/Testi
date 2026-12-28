@@ -115,7 +115,7 @@ async function logCommandResult(interaction, status, message, color) {
 const DEFAULT_MODERATION_MESSAGES = {
   kick: "Hallo {user}, du wurdest von **{server}** gekickt.\n**Grund:** {grund}\n\nServer-Link: {invite}",
   softkick: "Hallo {user}, du wurdest von **{server}** entfernt.\n**Grund:** {grund}\n\nServer-Link: {invite}",
-  ban: "Hallo {user}, du wurdest von **{server}** gebannt.\n**Grund:** {grund}\n**Dauer:** {dauer}", "ban template
+  ban: "Hallo {user}, du wurdest von **{server}** gebannt.\n**Grund:** {grund}\n**Dauer:** {dauer}",
   timeout: "Hallo {user}, du hast auf **{server}** einen Timeout erhalten.\n**Grund:** {grund}\n**Dauer:** {dauer}\n**Ende:** {ende}",
   timeout_end: "Hallo {user}, dein Timeout auf **{server}** ist {status}.\nDu kannst wieder normal am Server teilnehmen."
 };
