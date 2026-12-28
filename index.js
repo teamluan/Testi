@@ -351,9 +351,10 @@ async function buildTeamListEmbed(guild) {
     else {
       const names = members.map(member => {
         const status = member.presence?.status;
-        if (!PRESENCE_INTENT_ENABLED) return "<@" + member.id + ">";
+        const displayName = member.displayName || member.user.username;
+        if (!PRESENCE_INTENT_ENABLED) return displayName;
         const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
-        return dot + " <@" + member.id + ">";
+        return dot + " " + displayName;
       });
       lines.push(names.join("\n"));
     }
