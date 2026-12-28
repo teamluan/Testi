@@ -346,7 +346,7 @@ async function buildTeamListEmbed(guild) {
   for (const role of selectedRoles) {
     const members = [...role.members.values()].filter(member => !member.user.bot);
     const online = members.filter(member => member.presence?.status && member.presence.status !== "offline").length;
-    lines.push("**<@&" + role.id + "> — " + (PRESENCE_INTENT_ENABLED ? online + "/" + members.length + " online" : "Status nicht verfügbar • " + members.length + " Mitglieder") + "**");
+    lines.push("**" + role.name + " — " + (PRESENCE_INTENT_ENABLED ? online + "/" + members.length + " online" : "Status nicht verfügbar • " + members.length + " Mitglieder") + "**");
     if (!members.length) lines.push("Keine Mitglieder");
     else {
       const names = members.map(member => {
