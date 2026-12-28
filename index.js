@@ -329,11 +329,11 @@ function teamListRolePicker(guild, userId, page = 0) {
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), navigation, actions], flags: MessageFlags.Ephemeral };
 }
 function teamListMessagePayload(guild, embed) {
-  const roleIds = [...new Set((getGuildConfig(guild.id).teamList.roleIds || []).filter(id => guild.roles.cache.has(id)))];
+  // Rollen werden innerhalb des Teamlisten-Embeds angezeigt. Es wird keine
+  // separate Nachricht mit Rollen-Erwähnungen über dem Embed gesendet.
   return {
-    content: roleIds.map(id => "<@&" + id + ">").join(" ") || null,
     embeds: [embed],
-    allowedMentions: { roles: roleIds }
+    allowedMentions: { parse: [] }
   };
 }
 async function buildTeamListEmbed(guild) {
