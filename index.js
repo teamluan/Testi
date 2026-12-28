@@ -122,7 +122,15 @@ const DEFAULT_MODERATION_MESSAGES = {
 };
 
 function moderationTemplate(guild, key) {
-  return getGuildConfig(guild.id).moderationMessages[key] || DEFAULT_MODERATION_MESSAGES[key];
+  const saved = getGuildConfig(guild.id).moderationMessages[key];
+  if (!saved) return DEFAULT_MODERATION_MESSAGES[key];
+  // Alte fehlerhafte Ban-Vorlagen bereinigen, falls versehentlich "ban: \"" mitgespeichert wurde.
+  if (key === "ban") {
+    return saved.trim()
+      .replace(/^ban\\s*:\\s*["']?/, "")
+      .replace(/["']\\s*$/, "");
+  }
+  return saved;
 }
 function fillModerationTemplate(template, values) {
   return template.replace(/\{(user|server|grund|dauer|ende|invite|status)\}/g, (_, key) => String(values[key] ?? "Nicht angegeben"));
