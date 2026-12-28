@@ -127,8 +127,8 @@ function moderationTemplate(guild, key) {
   // Alte fehlerhafte Ban-Vorlagen bereinigen, falls versehentlich "ban: \"" mitgespeichert wurde.
   if (key === "ban") {
     return saved.trim()
-      .replace(/^ban\\s*:\\s*["']?/, "")
-      .replace(/["']\\s*$/, "");
+      .replace(/^ban\s*:\s*["']?/, "")
+      .replace(/["']\s*$/, "");
   }
   return saved;
 }
