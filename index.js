@@ -76,6 +76,10 @@ function getGuildConfig(guildId) {
   if (!serverConfig[guildId].moderationMessages) serverConfig[guildId].moderationMessages = {};
   if (!serverConfig[guildId].teamList) serverConfig[guildId].teamList = { roles: {} };
   if (!serverConfig[guildId].teamList.roles) serverConfig[guildId].teamList.roles = {};
+  // Alte Einzelrollen automatisch in Arrays migrieren.
+  for (const [position, value] of Object.entries(serverConfig[guildId].teamList.roles)) {
+    if (typeof value === "string") serverConfig[guildId].teamList.roles[position] = value ? [value] : [];
+  }
   return serverConfig[guildId];
 }
 
@@ -274,39 +278,53 @@ function roleSettingsPanel(guild, commandName, selectedRoleIds) {
 
 function teamListRolePicker(guild, selectedPosition) {
   const config = getGuildConfig(guild.id).teamList;
-  const selectedRole = config.roles[selectedPosition] ? guild.roles.cache.get(config.roles[selectedPosition]) : null;
+  const selectedRoleIds = (config.roles[selectedPosition] || []).filter(id => guild.roles.cache.has(id));
+  const commonRole = config.commonRoleId ? guild.roles.cache.get(config.commonRoleId) : null;
   const positions = new StringSelectMenuBuilder().setCustomId("teamlist:position").setPlaceholder("Teamposition auswählen").addOptions(TEAM_LIST_POSITIONS.map(position => ({ label: position, value: position, default: position === selectedPosition })));
-  const roles = new RoleSelectMenuBuilder().setCustomId("teamlist:role").setPlaceholder("Discord-Rolle für diese Position auswählen").setMinValues(0).setMaxValues(1);
-  if (selectedRole) roles.setDefaultRoles(selectedRole.id);
+  const roles = new RoleSelectMenuBuilder().setCustomId("teamlist:role").setPlaceholder("Eine oder mehrere Rollen für diese Position").setMinValues(0).setMaxValues(25);
+  if (selectedRoleIds.length) roles.setDefaultRoles(...selectedRoleIds);
+  const commonRoles = new RoleSelectMenuBuilder().setCustomId("teamlist:common_role").setPlaceholder("Allgemeine Teamrolle auswählen").setMinValues(0).setMaxValues(1);
+  if (commonRole) commonRoles.setDefaultRoles(commonRole.id);
+  const roleSummary = selectedRoleIds.length ? selectedRoleIds.map(id => `<@&${id}>`).join(", ") : "Keine Rollen zugeordnet";
   const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Teamliste – Rollen zuordnen")
-    .setDescription(`**Position:** ${selectedPosition}\n**Aktuelle Rolle:** ${selectedRole || "Keine Rolle zugeordnet"}\n\nWähle eine Position und weise ihr eine Discord-Rolle zu.`);
+    .setDescription(`**Position:** ${selectedPosition}\n**Zugeordnete Rollen:** ${roleSummary}\n**Allgemeine Teamrolle:** ${commonRole || "Nicht festgelegt"}\n\nDu kannst mehrere Rollen pro Position auswählen. Die allgemeine Teamrolle wird oben mit der Gesamtzahl aller Mitglieder angezeigt.`);
   return { embeds: [embed], components: [
     new ActionRowBuilder().addComponents(positions),
     new ActionRowBuilder().addComponents(roles),
-    new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("teamlist:remove").setLabel("Zuordnung entfernen").setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück").setStyle(ButtonStyle.Secondary))
+    new ActionRowBuilder().addComponents(commonRoles),
+    new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("teamlist:remove").setLabel("Positions-Zuordnung entfernen").setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId("teamlist:image").setLabel("Bild/GIF festlegen").setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück").setStyle(ButtonStyle.Secondary))
   ], flags: MessageFlags.Ephemeral };
 }
 
 async function buildTeamListEmbed(guild) {
   const config = getGuildConfig(guild.id).teamList;
   await guild.members.fetch(PRESENCE_INTENT_ENABLED ? { withPresences: true } : {}).catch(() => null);
-  const lines = [];
+  const commonRole = config.commonRoleId ? guild.roles.cache.get(config.commonRoleId) : null;
+  const commonMembers = commonRole ? commonRole.members.filter(member => !member.user.bot) : new Map();
+  const lines = [`**Teammitglieder gesamt: ${commonMembers.size}**`, ""];
   for (const position of TEAM_LIST_POSITIONS) {
-    const role = config.roles[position] ? guild.roles.cache.get(config.roles[position]) : null;
-    if (!role) { lines.push(`**@DRP | ${position} — 0/0 online**\nKeine Mitglieder\n`); continue; }
-    const members = role.members.filter(member => !member.user.bot);
-    const online = members.filter(member => member.presence?.status && member.presence.status !== "offline").size;
-    lines.push(`**${role} — ${online}/${members.size} online**`);
-    if (!members.size) lines.push("Keine Mitglieder");
-    else for (const member of members.values()) {
-      const status = member.presence?.status || "offline";
-      const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
-      lines.push(`${dot} ${member} - ${member.displayName}`);
+    const roles = (config.roles[position] || []).map(id => guild.roles.cache.get(id)).filter(Boolean);
+    const memberMap = new Map();
+    for (const role of roles) for (const member of role.members.values()) if (!member.user.bot) memberMap.set(member.id, member);
+    const members = [...memberMap.values()];
+    const online = members.filter(member => member.presence?.status && member.presence.status !== "offline").length;
+    const roleMentions = roles.length ? roles.map(role => `<@&${role.id}>`).join(" / ") : `@DRP | ${position}`;
+    lines.push(`**${roleMentions} — ${online}/${members.length} online**`);
+    if (!members.length) lines.push("Keine Mitglieder");
+    else {
+      const names = members.map(member => {
+        const status = member.presence?.status || "offline";
+        const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
+        return `${dot} ${member.displayName}`;
+      });
+      lines.push("```\n" + names.join("\n") + "\n```");
     }
     lines.push("");
   }
-  return new EmbedBuilder().setColor(0x5865F2).setTitle("DRP | Teamliste").setDescription(lines.join("\n").trim().slice(0, 4096) || "Noch keine Rollen zugeordnet.")
+  const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("DRP | Teamliste").setDescription(lines.join("\n").trim().slice(0, 4096) || "Noch keine Rollen zugeordnet.")
     .setFooter({ text: "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline" }).setTimestamp();
+  if (config.imageUrl && /^https?:\/\//i.test(config.imageUrl)) embed.setImage(config.imageUrl);
+  return embed;
 }
 
 async function refreshTeamList(guild) {
@@ -856,6 +874,18 @@ Der Code ist 5 Minuten gültig.` });
       return;
     }
 
+    if (interaction.isModalSubmit() && interaction.customId === "teamlist:image_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const value = interaction.fields.getTextInputValue("image_url").trim();
+      if (value && !/^https?:\/\//i.test(value)) return respondToInteraction(interaction, { content: "Bitte nutze einen gültigen Bild- oder GIF-Link, der mit http:// oder https:// beginnt.", flags: MessageFlags.Ephemeral });
+      const config = getGuildConfig(interaction.guildId).teamList;
+      config.imageUrl = value || null;
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Teamliste: Bild/GIF", value || "Entfernt");
+      await refreshTeamList(interaction.guild);
+      return respondToInteraction(interaction, { content: value ? "Bild/GIF-Link gespeichert. Die veröffentlichte Teamliste wurde aktualisiert." : "Bild/GIF wurde entfernt.", flags: MessageFlags.Ephemeral });
+    }
+
     if (interaction.isModalSubmit() && interaction.customId === "verify:submit") {
       if (!interaction.guild) return respondToInteraction(interaction, { content: "Die Verifizierung funktioniert nur auf einem Server.", flags: MessageFlags.Ephemeral });
       const key = `${interaction.guildId}:${interaction.user.id}`;
@@ -1044,8 +1074,9 @@ Der Code ist 5 Minuten gültig.` });
           ]));
         }
         if (section === "teamlist") {
-          const count = TEAM_LIST_POSITIONS.filter(position => getGuildConfig(interaction.guildId).teamList.roles[position]).length;
-          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Rollen: **${count}/${TEAM_LIST_POSITIONS.length}**. Du kannst hier die Rollen zuordnen und die Teamliste direkt im aktuellen Kanal veröffentlichen.`, [
+          const teamListConfig = getGuildConfig(interaction.guildId).teamList;
+          const count = TEAM_LIST_POSITIONS.filter(position => (teamListConfig.roles[position] || []).length > 0).length;
+          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Positionen: **${count}/${TEAM_LIST_POSITIONS.length}**. Du kannst mehrere Rollen pro Position, eine allgemeine Teamrolle und ein Bild/GIF festlegen.`, [
             make("setup:teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success),
             make("setup:teamlist:publish", "Teamliste hier veröffentlichen", ButtonStyle.Primary)
           ]));
@@ -1566,10 +1597,26 @@ Der Code ist 5 Minuten gültig.` });
       const position = interaction.message.embeds[0]?.description?.match(/\*\*Position:\*\* ([^\n]+)/)?.[1];
       if (!position || !TEAM_LIST_POSITIONS.includes(position)) return respondToInteraction(interaction, { content: "Position nicht erkannt. Öffne die Auswahl erneut.", flags: MessageFlags.Ephemeral });
       const config = getGuildConfig(interaction.guildId).teamList;
-      if (interaction.values[0]) config.roles[position] = interaction.values[0]; else delete config.roles[position];
+      config.roles[position] = [...interaction.values];
+      if (!config.roles[position].length) delete config.roles[position];
       saveConfig();
-      await logSetupChange(interaction.guild, interaction.user, `Teamliste: ${position}`, interaction.values[0] ? `<@&${interaction.values[0]}>` : "Zuordnung entfernt");
+      await logSetupChange(interaction.guild, interaction.user, `Teamliste: ${position}`, interaction.values.length ? interaction.values.map(id => `<@&${id}>`).join(", ") : "Zuordnung entfernt");
       return interaction.update(teamListRolePicker(interaction.guild, position));
+    }
+    if (interaction.isRoleSelectMenu() && interaction.customId === "teamlist:common_role") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const config = getGuildConfig(interaction.guildId).teamList;
+      config.commonRoleId = interaction.values[0] || null;
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Teamliste: allgemeine Teamrolle", config.commonRoleId ? `<@&${config.commonRoleId}>` : "Entfernt");
+      return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
+    }
+    if (interaction.isButton() && interaction.customId === "teamlist:image") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const modal = new ModalBuilder().setCustomId("teamlist:image_modal").setTitle("Bild oder GIF festlegen");
+      const input = new TextInputBuilder().setCustomId("image_url").setLabel("Direkter Bild-/GIF-Link (https://...)").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(1000).setPlaceholder("https://...");
+      modal.addComponents(new ActionRowBuilder().addComponents(input));
+      return interaction.showModal(modal);
     }
     if (interaction.isButton() && interaction.customId === "teamlist:remove") {
       if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
