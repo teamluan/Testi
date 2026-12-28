@@ -17,6 +17,7 @@ const {
   ButtonBuilder,
   ButtonStyle,
   RoleSelectMenuBuilder,
+  StringSelectMenuBuilder,
   ChannelSelectMenuBuilder,
   ModalBuilder,
   FileUploadBuilder,
@@ -55,6 +56,7 @@ function saveConfig() {
 
 const verificationChallenges = new Map();
 const setupRoleDrafts = new Map();
+const TEAM_LIST_POSITIONS = ["Projektinhaber", "Stv. Projektinhaber", "Projektleitung", "Stv. Projektleitung", "Management", "Stv. Management", "Teamleitung", "Stv. Teamleitung", "Moderationsleitung", "Stv. Moderationsleitung", "Supportleitung", "Stv. Supportleitung", "Fraktionsverwaltung", "Stv. Fraktionsverwaltung", "Eventmanagement", "Stv. Eventmanagement", "Admin", "Senior Moderator", "Moderator", "Junior Moderator", "Senior Supporter", "Supporter", "Test Supporter"];
 
 function getGuildConfig(guildId) {
   if (!serverConfig[guildId]) serverConfig[guildId] = { commandRoles: {} };
@@ -65,6 +67,8 @@ function getGuildConfig(guildId) {
   if (!serverConfig[guildId].rp) serverConfig[guildId].rp = { startText: "Das Roleplay hat begonnen!", stopText: "Das Roleplay ist beendet." };
   if (!serverConfig[guildId].commandRoles) serverConfig[guildId].commandRoles = {};
   if (!serverConfig[guildId].moderationMessages) serverConfig[guildId].moderationMessages = {};
+  if (!serverConfig[guildId].teamList) serverConfig[guildId].teamList = { roles: {} };
+  if (!serverConfig[guildId].teamList.roles) serverConfig[guildId].teamList.roles = {};
   return serverConfig[guildId];
 }
 
@@ -260,6 +264,53 @@ function roleSettingsPanel(guild, commandName, selectedRoleIds) {
   };
 }
 
+
+function teamListRolePicker(guild, selectedPosition) {
+  const config = getGuildConfig(guild.id).teamList;
+  const selectedRole = config.roles[selectedPosition] ? guild.roles.cache.get(config.roles[selectedPosition]) : null;
+  const positions = new StringSelectMenuBuilder().setCustomId("teamlist:position").setPlaceholder("Teamposition auswählen").addOptions(TEAM_LIST_POSITIONS.map(position => ({ label: position, value: position, default: position === selectedPosition })));
+  const roles = new RoleSelectMenuBuilder().setCustomId("teamlist:role").setPlaceholder("Discord-Rolle für diese Position auswählen").setMinValues(0).setMaxValues(1);
+  if (selectedRole) roles.setDefaultRoles(selectedRole.id);
+  const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Teamliste – Rollen zuordnen")
+    .setDescription(`**Position:** ${selectedPosition}\n**Aktuelle Rolle:** ${selectedRole || "Keine Rolle zugeordnet"}\n\nWähle eine Position und weise ihr eine Discord-Rolle zu.`);
+  return { embeds: [embed], components: [
+    new ActionRowBuilder().addComponents(positions),
+    new ActionRowBuilder().addComponents(roles),
+    new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("teamlist:remove").setLabel("Zuordnung entfernen").setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId("setup:back").setLabel("Zurück").setStyle(ButtonStyle.Secondary))
+  ], flags: MessageFlags.Ephemeral };
+}
+
+async function buildTeamListEmbed(guild) {
+  const config = getGuildConfig(guild.id).teamList;
+  await guild.members.fetch({ withPresences: true }).catch(() => null);
+  const lines = [];
+  for (const position of TEAM_LIST_POSITIONS) {
+    const role = config.roles[position] ? guild.roles.cache.get(config.roles[position]) : null;
+    if (!role) { lines.push(`**@DRP | ${position} — 0/0 online**\nKeine Mitglieder\n`); continue; }
+    const members = role.members.filter(member => !member.user.bot);
+    const online = members.filter(member => member.presence?.status && member.presence.status !== "offline").size;
+    lines.push(`**${role} — ${online}/${members.size} online**`);
+    if (!members.size) lines.push("Keine Mitglieder");
+    else for (const member of members.values()) {
+      const status = member.presence?.status || "offline";
+      const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
+      lines.push(`${dot} ${member} - ${member.displayName}`);
+    }
+    lines.push("");
+  }
+  return new EmbedBuilder().setColor(0x5865F2).setTitle("DRP | Teamliste").setDescription(lines.join("\n").trim().slice(0, 4096) || "Noch keine Rollen zugeordnet.")
+    .setFooter({ text: "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline" }).setTimestamp();
+}
+
+async function refreshTeamList(guild) {
+  const config = getGuildConfig(guild.id).teamList;
+  if (!config.channelId || !config.messageId) return;
+  const channel = await guild.channels.fetch(config.channelId).catch(() => null);
+  if (!channel?.isTextBased() || !channel.isSendable()) return;
+  const message = await channel.messages.fetch(config.messageId).catch(() => null);
+  if (message) await message.edit({ embeds: [await buildTeamListEmbed(guild)] }).catch(error => console.error("Teamliste-Update:", error.message || error));
+}
+
 function setupPanel() {
   const embed = new EmbedBuilder()
     .setColor(0x5865F2)
@@ -271,7 +322,7 @@ function setupPanel() {
       "**RP-Steuerung:** RP-Start-/Stop-Buttons in einem Kanal und ein Status-Embed in einem zweiten Kanal, jeweils mit eigenem GIF.\n" +
       "**Logs:** Für Verifizierung, Commands, Moderation und Mitglieder jeweils einen eigenen Kanal.\n" +
       "**Befehle:** Rollenrechte für alle Slash-Commands.\n" +
-      "**Moderation:** DM-Texte und Server-Einladungslink."
+      "**Moderation:** DM-Texte und Server-Einladungslink.\n" +\n      "**Teamliste:** Discord-Rollen den Teampositionen zuordnen und Status anzeigen."
     )
     .setFooter({ text: "Alle Einstellungen werden dauerhaft gespeichert." });
   const row = new ActionRowBuilder().addComponents(
@@ -279,7 +330,8 @@ function setupPanel() {
     new ButtonBuilder().setCustomId("setup:menu:logs").setLabel("Logs").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId("setup:menu:commands").setLabel("Befehle").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId("setup:menu:moderation").setLabel("Moderation").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId("setup:menu:server").setLabel("Server").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId("setup:menu:server").setLabel("Server").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("setup:menu:teamlist").setLabel("Teamliste").setStyle(ButtonStyle.Success)
   );
   const memberMessagesRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("setup:menu:welcome").setLabel("Willkommen bearbeiten").setStyle(ButtonStyle.Success),
@@ -400,6 +452,13 @@ const commands = [
     .toJSON(),
 
   new SlashCommandBuilder()
+    .setName("teamliste")
+    .setDescription("Veröffentlicht oder aktualisiert die DRP-Teamliste")
+    .addChannelOption(option => option.setName("kanal").setDescription("Zielkanal (optional)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
+    .setDMPermission(false)
+    .toJSON(),
+
+  new SlashCommandBuilder()
     .setName("setup")
     .setDescription("Öffnet die Einstellungen des Bots")
     // Sichtbar in der Befehlsliste; die Berechtigung wird sicher im Handler geprüft.
@@ -426,6 +485,7 @@ client.once(Events.ClientReady, async readyClient => {
   setInterval(() => checkExpiredTimeouts().catch(error => console.error("Timeout-Prüfung fehlgeschlagen:", error)), 30000);
   setInterval(() => checkExpiredBans().catch(error => console.error("Bann-Prüfung fehlgeschlagen:", error)), 30000);
   setInterval(() => refreshRPOnlineDurations().catch(error => console.error("RP-Zeitprüfung fehlgeschlagen:", error)), 60000);
+  setInterval(() => { for (const guild of readyClient.guilds.cache.values()) refreshTeamList(guild).catch(error => console.error("Teamliste-Update:", error)); }, 60000);
 
   try {
     // Alte globale Befehle entfernen; Server-Befehle erscheinen danach direkt.
@@ -848,6 +908,7 @@ Der Code ist 5 Minuten gültig.` });
         const panel = setupPanel();
         return interaction.update({ embeds: panel.embeds, components: panel.components });
       }
+      if (interaction.customId === "teamlist:configure") return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
       if (interaction.customId.startsWith("setup:menu:")) {
         const section = interaction.customId.split(":")[2];
         const make = (id, label, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
@@ -941,6 +1002,10 @@ Der Code ist 5 Minuten gültig.` });
             make("setup:moderation_templates", "Moderations-DMs bearbeiten"),
             make("setup:invite_url", "Server-Einladungslink setzen", ButtonStyle.Secondary)
           ]));
+        }
+        if (section === "teamlist") {
+          const count = TEAM_LIST_POSITIONS.filter(position => getGuildConfig(interaction.guildId).teamList.roles[position]).length;
+          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Rollen: **${count}/${TEAM_LIST_POSITIONS.length}**. Weise jeder Position eine Discord-Rolle zu und veröffentliche danach mit /teamliste.`, [make("teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success)]));
         }
         if (section === "server") {
           return interaction.update(setupSubmenu("Server-Einstellungen", "Allgemeine Einstellungen für diesen Discord-Server.", [
@@ -1449,6 +1514,26 @@ Der Code ist 5 Minuten gültig.` });
       return interaction.update({ content: (field === "panelChannelId" ? "RP-Button-Kanal" : "RP-Status-Kanal") + " gespeichert: <#" + interaction.values[0] + ">", embeds: [], components: [] });
     }
 
+    if (interaction.isStringSelectMenu() && interaction.customId === "teamlist:position") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      return interaction.update(teamListRolePicker(interaction.guild, interaction.values[0]));
+    }
+    if (interaction.isRoleSelectMenu() && interaction.customId === "teamlist:role") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const position = interaction.message.embeds[0]?.description?.match(/\*\*Position:\*\* ([^\n]+)/)?.[1];
+      if (!position || !TEAM_LIST_POSITIONS.includes(position)) return interaction.reply({ content: "Position nicht erkannt. Öffne die Auswahl erneut.", flags: MessageFlags.Ephemeral });
+      const config = getGuildConfig(interaction.guildId).teamList;
+      if (interaction.values[0]) config.roles[position] = interaction.values[0]; else delete config.roles[position];
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, `Teamliste: ${position}`, interaction.values[0] ? `<@&${interaction.values[0]}>` : "Zuordnung entfernt");
+      return interaction.update(teamListRolePicker(interaction.guild, position));
+    }
+    if (interaction.isButton() && interaction.customId === "teamlist:remove") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const position = interaction.message.embeds[0]?.description?.match(/\*\*Position:\*\* ([^\n]+)/)?.[1];
+      if (position && TEAM_LIST_POSITIONS.includes(position)) { delete getGuildConfig(interaction.guildId).teamList.roles[position]; saveConfig(); }
+      return interaction.update(teamListRolePicker(interaction.guild, position || TEAM_LIST_POSITIONS[0]));
+    }
     if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("setup:role_draft:")) {
       if (!interaction.guild || !isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const commandName = interaction.customId.split(":")[2];
@@ -1532,6 +1617,24 @@ Der Code ist 5 Minuten gültig.` });
     }
 
     if (!interaction.isChatInputCommand()) return;
+
+    if (interaction.commandName === "teamliste") {
+      if (!isServerAdmin(interaction)) return interaction.reply({ content: "Nur Server-Administratoren dürfen die Teamliste veröffentlichen.", flags: MessageFlags.Ephemeral });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const config = getGuildConfig(interaction.guildId).teamList;
+      const channel = interaction.options.getChannel("kanal") || interaction.channel;
+      if (!channel?.isTextBased() || !channel.isSendable()) return interaction.editReply("Der Kanal kann keine Nachrichten empfangen.");
+      const embed = await buildTeamListEmbed(interaction.guild);
+      let previous = null;
+      if (config.channelId && config.messageId) {
+        const oldChannel = await interaction.guild.channels.fetch(config.channelId).catch(() => null);
+        if (oldChannel?.isTextBased()) previous = await oldChannel.messages.fetch(config.messageId).catch(() => null);
+      }
+      if (previous && config.channelId === channel.id) await previous.edit({ embeds: [embed] });
+      else { if (previous) await previous.delete().catch(() => null); previous = await channel.send({ embeds: [embed] }); }
+      config.channelId = channel.id; config.messageId = previous.id; saveConfig();
+      return interaction.editReply(`Teamliste wurde in ${channel} veröffentlicht und wird jede Minute aktualisiert.`);
+    }
 
     // Einheitliche Rollenprüfung für alle ausführbaren Slash-Commands.
     // /setup selbst bleibt zusätzlich auf Server-Administratoren beschränkt.
