@@ -1006,7 +1006,7 @@ Der Code ist 5 Minuten gültig.` });
         }
         if (section === "teamlist") {
           const count = TEAM_LIST_POSITIONS.filter(position => getGuildConfig(interaction.guildId).teamList.roles[position]).length;
-          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Rollen: **${count}/${TEAM_LIST_POSITIONS.length}**. Weise jeder Position eine Discord-Rolle zu und veröffentliche danach mit /teamliste.`, [make("teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success)]));
+          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Rollen: **${count}/${TEAM_LIST_POSITIONS.length}**. Weise jeder Position eine Discord-Rolle zu und veröffentliche danach mit /teamliste.`, [make("setup:teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success)]));
         }
         if (section === "server") {
           return interaction.update(setupSubmenu("Server-Einstellungen", "Allgemeine Einstellungen für diesen Discord-Server.", [
