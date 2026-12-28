@@ -539,6 +539,9 @@ client.once(Events.ClientReady, async readyClient => {
   console.log(`Eingeloggt als ${readyClient.user.tag}`);
   await checkExpiredTimeouts();
   await checkExpiredBans();
+  for (const guild of readyClient.guilds.cache.values()) {
+    refreshTeamList(guild).catch(error => console.error("Teamliste beim Bot-Start konnte nicht aktualisiert werden:", error));
+  }
   setInterval(() => checkExpiredTimeouts().catch(error => console.error("Timeout-Prüfung fehlgeschlagen:", error)), 30000);
   setInterval(() => checkExpiredBans().catch(error => console.error("Bann-Prüfung fehlgeschlagen:", error)), 30000);
   setInterval(() => refreshRPOnlineDurations().catch(error => console.error("RP-Zeitprüfung fehlgeschlagen:", error)), 60000);
