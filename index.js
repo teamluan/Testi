@@ -328,6 +328,14 @@ function teamListRolePicker(guild, userId, page = 0) {
   );
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), navigation, actions], flags: MessageFlags.Ephemeral };
 }
+function teamListMessagePayload(guild, embed) {
+  const roleIds = [...new Set((getGuildConfig(guild.id).teamList.roleIds || []).filter(id => guild.roles.cache.has(id)))];
+  return {
+    content: roleIds.map(id => "<@&" + id + ">").join(" ") || null,
+    embeds: [embed],
+    allowedMentions: { roles: roleIds }
+  };
+}
 async function buildTeamListEmbed(guild) {
   const config = getGuildConfig(guild.id).teamList;
   await guild.members.fetch(PRESENCE_INTENT_ENABLED ? { withPresences: true } : {}).catch(() => null);
@@ -337,11 +345,15 @@ async function buildTeamListEmbed(guild) {
   for (const role of selectedRoles) {
     const members = [...role.members.values()].filter(member => !member.user.bot);
     const online = members.filter(member => member.presence?.status && member.presence.status !== "offline").length;
-    lines.push("**<@&" + role.id + "> — " + online + "/" + members.length + " online**");
+    lines.push("**<@&" + role.id + "> — " + (PRESENCE_INTENT_ENABLED ? online + "/" + members.length + " online" : "Status nicht verfügbar • " + members.length + " Mitglieder") + "**");
     if (!members.length) lines.push("Keine Mitglieder");
     else {
-      const names = members.map(member => { const status = member.presence?.status || "offline"; const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫"; return dot + " " + member.displayName; });
-      lines.push("```\n" + names.join("\n") + "\n```");
+      const names = members.map(member => {
+        const status = member.presence?.status;
+        const dot = !PRESENCE_INTENT_ENABLED ? "⚪" : status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
+        return dot + " <@" + member.id + ">";
+      });
+      lines.push(names.join("\n"));
     }
     lines.push("");
   }
@@ -363,7 +375,8 @@ async function refreshTeamList(guild) {
   if (!message) return;
   config.nextUpdateAt = Date.now() + 600000;
   saveConfig();
-  await message.edit({ embeds: [await buildTeamListEmbed(guild)] }).catch(error => console.error("Teamliste-Update:", error.message || error));
+  const embed = await buildTeamListEmbed(guild);
+  await message.edit(teamListMessagePayload(guild, embed)).catch(error => console.error("Teamliste-Update:", error.message || error));
 }
 
 function setupPanel() {
@@ -1105,10 +1118,10 @@ Der Code ist 5 Minuten gültig.` });
             if (oldChannel?.isTextBased()) previous = await oldChannel.messages.fetch(config.messageId).catch(() => null);
           }
           if (previous && config.channelId === channel.id) {
-            await previous.edit({ embeds: [embed] });
+            await previous.edit(teamListMessagePayload(interaction.guild, embed));
           } else {
             if (previous) await previous.delete().catch(() => null);
-            previous = await channel.send({ embeds: [embed] });
+            previous = await channel.send(teamListMessagePayload(interaction.guild, embed));
           }
           config.channelId = channel.id;
           config.messageId = previous.id;
@@ -1864,7 +1877,7 @@ Der Code ist 5 Minuten gültig.` });
       if (previous && config.channelId === channel.id) await previous.edit({ embeds: [embed] });
       else { if (previous) await previous.delete().catch(() => null); previous = await channel.send({ embeds: [embed] }); }
       config.channelId = channel.id; config.messageId = previous.id; saveConfig();
-      return interaction.editReply(`Teamliste wurde in ${channel} veröffentlicht und wird jede Minute aktualisiert.`);
+      return interaction.editReply(`Teamliste wurde in ${channel} veröffentlicht und wird alle 10 Minuten aktualisiert.`);
     }
 
     // Einheitliche Rollenprüfung für alle ausführbaren Slash-Commands.
