@@ -1104,33 +1104,31 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.showModal(modal);
       }
       if (interaction.customId === "setup:teamlist:publish") {
-        const channel = interaction.channel;
-        if (!channel?.isTextBased() || !channel.isSendable()) {
-          return respondToInteraction(interaction, { content: "In diesem Kanal kann die Teamliste nicht veröffentlicht werden.", flags: MessageFlags.Ephemeral });
-        }
         try {
+          const channel = await interaction.guild.channels.fetch(interaction.channelId).catch(() => null);
+          if (!channel?.isTextBased() || !channel.isSendable()) {
+            return respondToInteraction(interaction, { content: "Der ursprüngliche Kanal ist nicht verfügbar oder kann keine Nachrichten empfangen.", flags: MessageFlags.Ephemeral });
+          }
           const config = getGuildConfig(interaction.guildId).teamList;
           config.nextUpdateAt = Date.now() + 600000;
           const embed = await buildTeamListEmbed(interaction.guild);
-          let previous = null;
+          // Immer zuerst eine echte neue Nachricht senden. Erst danach die alte ersetzen.
+          const publishedMessage = await channel.send(teamListMessagePayload(interaction.guild, embed));
+          if (!publishedMessage?.id) throw new Error("Discord hat keine Nachrichten-ID zurückgegeben.");
           if (config.channelId && config.messageId) {
             const oldChannel = await interaction.guild.channels.fetch(config.channelId).catch(() => null);
-            if (oldChannel?.isTextBased()) previous = await oldChannel.messages.fetch(config.messageId).catch(() => null);
-          }
-          if (previous && config.channelId === channel.id) {
-            await previous.edit(teamListMessagePayload(interaction.guild, embed));
-          } else {
-            if (previous) await previous.delete().catch(() => null);
-            previous = await channel.send(teamListMessagePayload(interaction.guild, embed));
+            if (oldChannel?.isTextBased()) {
+              const oldMessage = await oldChannel.messages.fetch(config.messageId).catch(() => null);
+              if (oldMessage && oldMessage.id !== publishedMessage.id) await oldMessage.delete().catch(error => console.error("Alte Teamliste konnte nicht gelöscht werden:", error.message || error));
+            }
           }
           config.channelId = channel.id;
-          config.messageId = previous.id;
+          config.messageId = publishedMessage.id;
           saveConfig();
-          saveConfig();
-          return interaction.update({ content: `Teamliste wurde in ${channel} veröffentlicht. Sie wird automatisch alle 10 Minuten aktualisiert.`, embeds: [], components: [] });
+          return interaction.update({ content: `Teamliste wurde als neue Nachricht in ${channel} gesendet. Sie wird automatisch alle 10 Minuten aktualisiert.`, embeds: [], components: [] });
         } catch (error) {
-          console.error("Teamliste konnte über /setup nicht veröffentlicht werden:", error);
-          return interaction.update({ content: `Teamliste konnte nicht veröffentlicht werden: ${error.message || "Unbekannter Fehler"}`, embeds: [], components: [] });
+          console.error("Teamliste konnte über /setup nicht gesendet werden:", error);
+          return interaction.update({ content: `Teamliste konnte nicht gesendet werden: ${error.message || "Unbekannter Fehler"}`, embeds: [], components: [] });
         }
       }
       if (interaction.customId.startsWith("setup:menu:")) {
