@@ -36,7 +36,7 @@ if (!token || !token.trim()) {
   process.exit(1);
 }
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences] });
 const CONFIG_PATH = path.join(__dirname, "server-config.json");
 
 // Pro Server gespeicherte Einstellungen. Die Datei wird automatisch angelegt.
@@ -322,7 +322,8 @@ function setupPanel() {
       "**RP-Steuerung:** RP-Start-/Stop-Buttons in einem Kanal und ein Status-Embed in einem zweiten Kanal, jeweils mit eigenem GIF.\n" +
       "**Logs:** Für Verifizierung, Commands, Moderation und Mitglieder jeweils einen eigenen Kanal.\n" +
       "**Befehle:** Rollenrechte für alle Slash-Commands.\n" +
-      "**Moderation:** DM-Texte und Server-Einladungslink.\n" +\n      "**Teamliste:** Discord-Rollen den Teampositionen zuordnen und Status anzeigen."
+      "**Moderation:** DM-Texte und Server-Einladungslink.\n" +
+      "**Teamliste:** Discord-Rollen den Teampositionen zuordnen und Status anzeigen."
     )
     .setFooter({ text: "Alle Einstellungen werden dauerhaft gespeichert." });
   const row = new ActionRowBuilder().addComponents(
