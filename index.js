@@ -349,7 +349,7 @@ async function buildTeamListEmbed(guild) {
   const color = /^#?[0-9a-fA-F]{6}$/.test(appearance.color || "") ? parseInt((appearance.color || "").replace("#", ""), 16) : 0x5865F2;
   const embed = new EmbedBuilder().setColor(color).setTitle((appearance.title || "DRP | Teamliste").slice(0, 256))
     .setDescription(((appearance.description ? appearance.description + "\n\n" : "") + lines.join("\n").trim()).slice(0, 4096))
-    .setFooter({ text: (appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline").slice(0, 2048) }).setTimestamp();
+    .setFooter({ text: ((appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline") + " • Nächstes Update:").slice(0, 1900) + " <t:" + Math.floor((Number(config.nextUpdateAt) || (Date.now() + 600000)) / 1000) + ":R>" }).setTimestamp();
   const imageUrl = appearance.imageUrl || config.imageUrl;
   if (imageUrl && /^https?:\/\//i.test(imageUrl)) embed.setImage(imageUrl);
   return embed;
@@ -360,7 +360,10 @@ async function refreshTeamList(guild) {
   const channel = await guild.channels.fetch(config.channelId).catch(() => null);
   if (!channel?.isTextBased() || !channel.isSendable()) return;
   const message = await channel.messages.fetch(config.messageId).catch(() => null);
-  if (message) await message.edit({ embeds: [await buildTeamListEmbed(guild)] }).catch(error => console.error("Teamliste-Update:", error.message || error));
+  if (!message) return;
+  config.nextUpdateAt = Date.now() + 600000;
+  saveConfig();
+  await message.edit({ embeds: [await buildTeamListEmbed(guild)] }).catch(error => console.error("Teamliste-Update:", error.message || error));
 }
 
 function setupPanel() {
@@ -539,7 +542,7 @@ client.once(Events.ClientReady, async readyClient => {
   setInterval(() => checkExpiredTimeouts().catch(error => console.error("Timeout-Prüfung fehlgeschlagen:", error)), 30000);
   setInterval(() => checkExpiredBans().catch(error => console.error("Bann-Prüfung fehlgeschlagen:", error)), 30000);
   setInterval(() => refreshRPOnlineDurations().catch(error => console.error("RP-Zeitprüfung fehlgeschlagen:", error)), 60000);
-  setInterval(() => { for (const guild of readyClient.guilds.cache.values()) refreshTeamList(guild).catch(error => console.error("Teamliste-Update:", error)); }, 60000);
+  setInterval(() => { for (const guild of readyClient.guilds.cache.values()) refreshTeamList(guild).catch(error => console.error("Teamliste-Update:", error)); }, 600000);
 
   try {
     // Alte globale Befehle entfernen; Server-Befehle erscheinen danach direkt.
@@ -901,6 +904,22 @@ Der Code ist 5 Minuten gültig.` });
       return;
     }
 
+    if (interaction.isModalSubmit() && interaction.customId === "teamlist:gif_upload_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const file = interaction.fields.getUploadedFiles("teamlist_gif_file")?.first();
+      if (!file || !file.contentType?.startsWith("image/") || !file.name?.toLowerCase().endsWith(".gif")) {
+        return respondToInteraction(interaction, { content: "Bitte wähle eine gültige GIF-Datei (.gif) aus.", flags: MessageFlags.Ephemeral });
+      }
+      const config = getGuildConfig(interaction.guildId).teamList;
+      config.appearance = config.appearance || {};
+      config.appearance.imageUrl = file.url;
+      config.imageUrl = file.url;
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Teamliste: GIF", "GIF-Datei hochgeladen");
+      await refreshTeamList(interaction.guild);
+      return respondToInteraction(interaction, { content: "GIF gespeichert. Die Teamliste wurde aktualisiert.", flags: MessageFlags.Ephemeral });
+    }
+
     if (interaction.isModalSubmit() && interaction.customId === "teamlist:appearance_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const title = interaction.fields.getTextInputValue("title").trim();
@@ -1014,6 +1033,7 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.update(setupSubmenu("Teamliste – Einstellungen", "Die Rollenauswahl wurde abgebrochen.", [
           new ButtonBuilder().setCustomId("setup:teamlist:configure").setLabel("Rollen auswählen").setStyle(ButtonStyle.Success),
           new ButtonBuilder().setCustomId("setup:teamlist:appearance").setLabel("Aussehen bearbeiten").setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId("setup:teamlist:gif_upload").setLabel("GIF-Datei auswählen").setStyle(ButtonStyle.Secondary),
           new ButtonBuilder().setCustomId("setup:teamlist:publish").setLabel("Teamliste veröffentlichen").setStyle(ButtonStyle.Success)
         ]));
       }
@@ -1028,6 +1048,7 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.update(setupSubmenu("Teamliste – Einstellungen", "Die Rollen wurden gespeichert und nach der Discord-Hierarchie sortiert.", [
           new ButtonBuilder().setCustomId("setup:teamlist:configure").setLabel("Rollen auswählen").setStyle(ButtonStyle.Success),
           new ButtonBuilder().setCustomId("setup:teamlist:appearance").setLabel("Aussehen bearbeiten").setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId("setup:teamlist:gif_upload").setLabel("GIF-Datei auswählen").setStyle(ButtonStyle.Secondary),
           new ButtonBuilder().setCustomId("setup:teamlist:publish").setLabel("Teamliste veröffentlichen").setStyle(ButtonStyle.Success)
         ]));
       }
@@ -1042,6 +1063,12 @@ Der Code ist 5 Minuten gültig.` });
           new ActionRowBuilder().addComponents(menu),
           new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:menu:teamlist").setLabel("Zurück zu Teamlisten-Einstellungen").setStyle(ButtonStyle.Secondary))
         ] });
+      }
+      if (interaction.customId === "setup:teamlist:gif_upload") {
+        const upload = new FileUploadBuilder().setCustomId("teamlist_gif_file").setMinValues(1).setMaxValues(1).setFileTypes("image");
+        const label = new LabelBuilder().setLabel("GIF-Datei auswählen").setDescription("Wähle eine GIF-Datei von deinem Gerät aus.").setFileUploadComponent(upload);
+        const modal = new ModalBuilder().setCustomId("teamlist:gif_upload_modal").setTitle("Teamlisten-GIF hochladen").addLabelComponents(label);
+        return interaction.showModal(modal);
       }
       if (interaction.customId === "setup:teamlist:appearance") {
         const appearance = getGuildConfig(interaction.guildId).teamList.appearance || {};
@@ -1067,6 +1094,7 @@ Der Code ist 5 Minuten gültig.` });
         }
         try {
           const config = getGuildConfig(interaction.guildId).teamList;
+          config.nextUpdateAt = Date.now() + 600000;
           const embed = await buildTeamListEmbed(interaction.guild);
           let previous = null;
           if (config.channelId && config.messageId) {
@@ -1082,7 +1110,8 @@ Der Code ist 5 Minuten gültig.` });
           config.channelId = channel.id;
           config.messageId = previous.id;
           saveConfig();
-          return interaction.update({ content: `Teamliste wurde in ${channel} veröffentlicht. Sie wird automatisch jede Minute aktualisiert.`, embeds: [], components: [] });
+          saveConfig();
+          return interaction.update({ content: `Teamliste wurde in ${channel} veröffentlicht. Sie wird automatisch alle 10 Minuten aktualisiert.`, embeds: [], components: [] });
         } catch (error) {
           console.error("Teamliste konnte über /setup nicht veröffentlicht werden:", error);
           return interaction.update({ content: `Teamliste konnte nicht veröffentlicht werden: ${error.message || "Unbekannter Fehler"}`, embeds: [], components: [] });
@@ -1189,6 +1218,7 @@ Der Code ist 5 Minuten gültig.` });
           return interaction.update(setupSubmenu("Teamliste – Einstellungen", "**Ausgewählte Rollen:** " + selectedCount + "/25\n**Titel:** " + (appearance.title || "DRP | Teamliste") + "\n**Farbe:** " + (appearance.color || "#5865F2") + "\n**Bild/GIF:** " + ((appearance.imageUrl || teamListConfig.imageUrl) ? "Eingerichtet" : "Nicht eingerichtet") + "\n\nWähle nur die Rollen aus. Die Liste sortiert sie automatisch von oben nach unten nach der Discord-Rollen-Hierarchie.", [
             make("setup:teamlist:configure", "Rollen auswählen", ButtonStyle.Success),
             make("setup:teamlist:appearance", "Aussehen bearbeiten", ButtonStyle.Primary),
+            make("setup:teamlist:gif_upload", "GIF-Datei auswählen", ButtonStyle.Secondary),
             make("setup:teamlist:publish", "Teamliste veröffentlichen", ButtonStyle.Success)
           ]));
         }
