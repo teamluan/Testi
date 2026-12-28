@@ -909,7 +909,7 @@ Der Code ist 5 Minuten gültig.` });
         const panel = setupPanel();
         return interaction.update({ embeds: panel.embeds, components: panel.components });
       }
-      if (interaction.customId === "teamlist:configure") return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
+      if (interaction.customId === "setup:teamlist:configure") return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
       if (interaction.customId.startsWith("setup:menu:")) {
         const section = interaction.customId.split(":")[2];
         const make = (id, label, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
