@@ -36,7 +36,14 @@ if (!token || !token.trim()) {
   process.exit(1);
 }
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildPresences] });
+const clientIntents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers];
+// Presence Intent ist optional: Ist er im Developer Portal nicht freigeschaltet,
+// darf er den gesamten Bot-Start und damit alle Slash-Commands nicht blockieren.
+if (process.env.ENABLE_PRESENCE_INTENT === "true") {
+  clientIntents.push(GatewayIntentBits.GuildPresences);
+}
+const client = new Client({ intents: clientIntents });
+const PRESENCE_INTENT_ENABLED = process.env.ENABLE_PRESENCE_INTENT === "true";
 const CONFIG_PATH = path.join(__dirname, "server-config.json");
 
 // Pro Server gespeicherte Einstellungen. Die Datei wird automatisch angelegt.
@@ -282,7 +289,7 @@ function teamListRolePicker(guild, selectedPosition) {
 
 async function buildTeamListEmbed(guild) {
   const config = getGuildConfig(guild.id).teamList;
-  await guild.members.fetch({ withPresences: true }).catch(() => null);
+  await guild.members.fetch(PRESENCE_INTENT_ENABLED ? { withPresences: true } : {}).catch(() => null);
   const lines = [];
   for (const position of TEAM_LIST_POSITIONS) {
     const role = config.roles[position] ? guild.roles.cache.get(config.roles[position]) : null;
@@ -475,7 +482,8 @@ async function registerGuildCommands(guild, applicationId) {
     await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
     console.log(`Slash-Commands für Server "${guild.name}" (${guild.id}) registriert.`);
   } catch (error) {
-    console.error(`Slash-Commands für Server ${guild.id} konnten nicht registriert werden:`, error.message || error);
+    console.error(`Slash-Commands für Server "${guild.name}" (${guild.id}) konnten nicht registriert werden:`, error);
+    console.error("Discord-REST-Details:", error.rawError || error.errors || error.message || error);
   }
 }
 
@@ -497,7 +505,8 @@ client.once(Events.ClientReady, async readyClient => {
       await registerGuildCommands(guild, readyClient.user.id);
     }
   } catch (error) {
-    console.error("Slash-Commands konnten nicht vollständig registriert werden:", error.message || error);
+    console.error("Slash-Commands konnten nicht vollständig registriert werden:", error);
+    console.error("Discord-REST-Details:", error.rawError || error.errors || error.message || error);
   }
 });
 
