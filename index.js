@@ -363,7 +363,7 @@ async function buildTeamListEmbed(guild) {
   const appearance = config.appearance || {};
   const color = /^#?[0-9a-fA-F]{6}$/.test(appearance.color || "") ? parseInt((appearance.color || "").replace("#", ""), 16) : 0x5865F2;
   const embed = new EmbedBuilder().setColor(color).setTitle((appearance.title || "DRP | Teamliste").slice(0, 256))
-    .setDescription(((appearance.description ? appearance.description + "\n\n" : "") + lines.join("\n").trim()).slice(0, 4096))
+    .setDescription(((appearance.description || "Teamliste von DRP") + "\n\n" + lines.join("\n").trim()).slice(0, 4096))
     .setFooter({ text: ((appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline") + " • Nächstes Update:").slice(0, 1900) + " <t:" + Math.floor((Number(config.nextUpdateAt) || (Date.now() + 600000)) / 1000) + ":R>" }).setTimestamp();
   const imageUrl = appearance.imageUrl || config.imageUrl;
   if (imageUrl && /^https?:\/\//i.test(imageUrl)) embed.setImage(imageUrl);
