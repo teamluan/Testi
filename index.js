@@ -414,6 +414,38 @@ process.on("unhandledRejection", error => console.error("Nicht behandelter Fehle
 client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
   const oldUntil = oldMember.communicationDisabledUntilTimestamp;
   const newUntil = newMember.communicationDisabledUntilTimestamp;
+
+  // Manuell über Discord gesetzter Timeout: Bot-eigene Slash-Command-DMs nicht doppelt senden.
+  if (!oldUntil && newUntil && newUntil > Date.now()) {
+    try {
+      await new Promise(resolve => setTimeout(resolve, 800));
+      const logs = await newMember.guild.fetchAuditLogs({ type: AuditLogEvent.MemberUpdate, limit: 6 });
+      const entry = logs.entries.find(item =>
+        item.target?.id === newMember.id &&
+        item.executor?.id !== client.user.id &&
+        Date.now() - item.createdTimestamp < 15000 &&
+        item.changes?.some(change => change.key === "communication_disabled_until")
+      );
+      if (entry) {
+        const durationMs = newUntil - Date.now();
+        const minutes = Math.max(1, Math.ceil(durationMs / 60000));
+        await sendModerationDM(newMember.user, newMember.guild, "timeout", {
+          grund: entry.reason || "Kein Grund angegeben",
+          dauer: `${minutes} Minute(n)`,
+          ende: new Date(newUntil).toLocaleString("de-DE", { timeZone: "Europe/Berlin" })
+        });
+        await sendLog(newMember.guild, logEmbed(
+          "Manueller Timeout",
+          `**Mitglied:** ${newMember.user.tag} (${newMember.id})\n**Ausgeführt durch:** ${entry.executor.tag}\n**Grund:** ${entry.reason || "Kein Grund angegeben"}`,
+          0xF1C40F
+        ), "moderation");
+      }
+    } catch (error) {
+      console.error("Manueller Timeout konnte nicht erkannt werden:", error.message || error);
+    }
+    return;
+  }
+
   if (!oldUntil || newUntil) return;
   const pending = getGuildConfig(newMember.guild.id).timeoutNotifications?.[newMember.id];
   if (!pending) return;
@@ -548,24 +580,61 @@ client.on(Events.GuildMemberAdd, async member => {
 client.on(Events.GuildMemberRemove, async member => {
   await sendWelcomeLeaveMessage(member, "leave");
   try {
+    await new Promise(resolve => setTimeout(resolve, 800));
     const logs = await member.guild.fetchAuditLogs({
       type: AuditLogEvent.MemberKick,
-      limit: 5
+      limit: 6
     });
     const entry = logs.entries.find(item =>
       item.target?.id === member.id &&
-      item.executor?.id === client.user.id &&
       Date.now() - item.createdTimestamp < 15000
     );
     if (!entry) return;
 
-    await sendLog(member.guild, logEmbed(
-      "Mitglied durch Bot gekickt",
-      `**Mitglied:** ${member.user.tag} (${member.id})\n**Ausgeführt durch:** ${entry.executor.tag}\n**Grund:** ${entry.reason || "Kein Grund angegeben"}`,
+    if (entry.executor?.id !== client.user.id) {
+      await sendModerationDM(member.user, member.guild, "kick", {
+        grund: entry.reason || "Kein Grund angegeben"
+      });
+      await sendLog(member.guild, logEmbed(
+        "Manueller Kick",
+        `**Mitglied:** ${member.user.tag} (${member.id})\n**Ausgeführt durch:** ${entry.executor?.tag || "Unbekannt"}\n**Grund:** ${entry.reason || "Kein Grund angegeben"}`,
+        0xE74C3C
+      ), "moderation");
+    } else {
+      await sendLog(member.guild, logEmbed(
+        "Mitglied durch Bot gekickt",
+        `**Mitglied:** ${member.user.tag} (${member.id})\n**Ausgeführt durch:** ${entry.executor.tag}\n**Grund:** ${entry.reason || "Kein Grund angegeben"}`,
+        0xE74C3C
+      ), "moderation");
+    }
+  } catch (error) {
+    console.error("Kick-Audit-Log konnte nicht geprüft werden:", error.message || error);
+  }
+});
+
+client.on(Events.GuildBanAdd, async ban => {
+  try {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    const logs = await ban.guild.fetchAuditLogs({
+      type: AuditLogEvent.MemberBanAdd,
+      limit: 6
+    });
+    const entry = logs.entries.find(item =>
+      item.target?.id === ban.user.id &&
+      Date.now() - item.createdTimestamp < 15000
+    );
+    if (!entry || entry.executor?.id === client.user.id) return;
+
+    await sendModerationDM(ban.user, ban.guild, "ban", {
+      grund: entry.reason || "Kein Grund angegeben"
+    });
+    await sendLog(ban.guild, logEmbed(
+      "Manueller Bann",
+      `**Mitglied:** ${ban.user.tag} (${ban.user.id})\n**Ausgeführt durch:** ${entry.executor?.tag || "Unbekannt"}\n**Grund:** ${entry.reason || "Kein Grund angegeben"}`,
       0xE74C3C
     ), "moderation");
   } catch (error) {
-    console.error("Kick-Audit-Log konnte nicht geprüft werden:", error.message || error);
+    console.error("Manueller Bann konnte nicht erkannt werden:", error.message || error);
   }
 });
 
