@@ -912,6 +912,34 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.update({ embeds: panel.embeds, components: panel.components });
       }
       if (interaction.customId === "setup:teamlist:configure") return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
+      if (interaction.customId === "setup:teamlist:publish") {
+        const channel = interaction.channel;
+        if (!channel?.isTextBased() || !channel.isSendable()) {
+          return respondToInteraction(interaction, { content: "In diesem Kanal kann die Teamliste nicht veröffentlicht werden.", flags: MessageFlags.Ephemeral });
+        }
+        try {
+          const config = getGuildConfig(interaction.guildId).teamList;
+          const embed = await buildTeamListEmbed(interaction.guild);
+          let previous = null;
+          if (config.channelId && config.messageId) {
+            const oldChannel = await interaction.guild.channels.fetch(config.channelId).catch(() => null);
+            if (oldChannel?.isTextBased()) previous = await oldChannel.messages.fetch(config.messageId).catch(() => null);
+          }
+          if (previous && config.channelId === channel.id) {
+            await previous.edit({ embeds: [embed] });
+          } else {
+            if (previous) await previous.delete().catch(() => null);
+            previous = await channel.send({ embeds: [embed] });
+          }
+          config.channelId = channel.id;
+          config.messageId = previous.id;
+          saveConfig();
+          return interaction.update({ content: `Teamliste wurde in ${channel} veröffentlicht. Sie wird automatisch jede Minute aktualisiert.`, embeds: [], components: [] });
+        } catch (error) {
+          console.error("Teamliste konnte über /setup nicht veröffentlicht werden:", error);
+          return interaction.update({ content: `Teamliste konnte nicht veröffentlicht werden: ${error.message || "Unbekannter Fehler"}`, embeds: [], components: [] });
+        }
+      }
       if (interaction.customId.startsWith("setup:menu:")) {
         const section = interaction.customId.split(":")[2];
         const make = (id, label, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
@@ -1008,7 +1036,10 @@ Der Code ist 5 Minuten gültig.` });
         }
         if (section === "teamlist") {
           const count = TEAM_LIST_POSITIONS.filter(position => getGuildConfig(interaction.guildId).teamList.roles[position]).length;
-          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Rollen: **${count}/${TEAM_LIST_POSITIONS.length}**. Weise jeder Position eine Discord-Rolle zu und veröffentliche danach mit /teamliste.`, [make("setup:teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success)]));
+          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Rollen: **${count}/${TEAM_LIST_POSITIONS.length}**. Du kannst hier die Rollen zuordnen und die Teamliste direkt im aktuellen Kanal veröffentlichen.`, [
+            make("setup:teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success),
+            make("setup:teamlist:publish", "Teamliste hier veröffentlichen", ButtonStyle.Primary)
+          ]));
         }
         if (section === "server") {
           return interaction.update(setupSubmenu("Server-Einstellungen", "Allgemeine Einstellungen für diesen Discord-Server.", [
