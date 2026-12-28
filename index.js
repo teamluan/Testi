@@ -329,9 +329,10 @@ function teamListRolePicker(guild, userId, page = 0) {
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(menu), navigation, actions], flags: MessageFlags.Ephemeral };
 }
 function teamListMessagePayload(guild, embed) {
-  // Rollen werden innerhalb des Teamlisten-Embeds angezeigt. Es wird keine
-  // separate Nachricht mit Rollen-Erwähnungen über dem Embed gesendet.
+  // Leert auch alten Nachrichteninhalt mit Rollen-Pings, wenn eine bestehende
+  // Teamliste aktualisiert wird. Rollen werden nur als Text im Embed angezeigt.
   return {
+    content: "",
     embeds: [embed],
     allowedMentions: { parse: [] }
   };
@@ -345,12 +346,13 @@ async function buildTeamListEmbed(guild) {
   for (const role of selectedRoles) {
     const members = [...role.members.values()].filter(member => !member.user.bot);
     const online = members.filter(member => member.presence?.status && member.presence.status !== "offline").length;
-    lines.push("**<@&" + role.id + "> — " + (PRESENCE_INTENT_ENABLED ? online + "/" + members.length + " online" : "Status nicht verfügbar • " + members.length + " Mitglieder") + "**");
+    lines.push("**" + role.name + " — " + (PRESENCE_INTENT_ENABLED ? online + "/" + members.length + " online" : "Status nicht verfügbar • " + members.length + " Mitglieder") + "**");
     if (!members.length) lines.push("Keine Mitglieder");
     else {
       const names = members.map(member => {
         const status = member.presence?.status;
-        const dot = !PRESENCE_INTENT_ENABLED ? "⚪" : status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
+        if (!PRESENCE_INTENT_ENABLED) return "<@" + member.id + ">";
+        const dot = status === "online" ? "🟢" : status === "idle" ? "🟡" : status === "dnd" ? "🔴" : "⚫";
         return dot + " <@" + member.id + ">";
       });
       lines.push(names.join("\n"));
