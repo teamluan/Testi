@@ -996,14 +996,18 @@ Der Code ist 5 Minuten gültig.` });
       if (interaction.customId === "setup:teamlist:appearance") {
         const appearance = getGuildConfig(interaction.guildId).teamList.appearance || {};
         const modal = new ModalBuilder().setCustomId("teamlist:appearance_modal").setTitle("Teamliste gestalten");
-        const fields = [
-          new TextInputBuilder().setCustomId("title").setLabel("Titel").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(256).setValue((appearance.title || "DRP | Teamliste").slice(0, 256)),
-          new TextInputBuilder().setCustomId("description").setLabel("Text über der Teamliste").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1000).setValue((appearance.description || "").slice(0, 1000)),
-          new TextInputBuilder().setCustomId("color").setLabel("Farbe als HEX, z. B. #5865F2").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(7).setValue((appearance.color || "#5865F2").slice(0, 7)),
-          new TextInputBuilder().setCustomId("footer").setLabel("Fußzeile").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(200).setValue((appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline").slice(0, 200)),
-          new TextInputBuilder().setCustomId("image_url").setLabel("Bild/GIF-Link (leer = entfernen)").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(1000).setValue((appearance.imageUrl || getGuildConfig(interaction.guildId).teamList.imageUrl || "").slice(0, 1000))
-        ];
-        for (const field of fields) modal.addComponents(new ActionRowBuilder().addComponents(field));
+        const makeField = (id, label, style, maxLength, value) => {
+          const field = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(false).setMaxLength(maxLength);
+          if (value) field.setValue(value.slice(0, maxLength));
+          return new ActionRowBuilder().addComponents(field);
+        };
+        modal.addComponents(
+          makeField("title", "Titel", TextInputStyle.Short, 256, appearance.title || "DRP | Teamliste"),
+          makeField("description", "Text über der Teamliste", TextInputStyle.Paragraph, 1000, appearance.description || ""),
+          makeField("color", "Farbe als HEX, z. B. #5865F2", TextInputStyle.Short, 7, appearance.color || "#5865F2"),
+          makeField("footer", "Fußzeile", TextInputStyle.Short, 200, appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline"),
+          makeField("image_url", "Bild/GIF-Link (leer = entfernen)", TextInputStyle.Short, 1000, appearance.imageUrl || getGuildConfig(interaction.guildId).teamList.imageUrl || "")
+        );
         return interaction.showModal(modal);
       }
       if (interaction.customId === "setup:teamlist:publish") {
