@@ -76,6 +76,7 @@ function getGuildConfig(guildId) {
   if (!serverConfig[guildId].moderationMessages) serverConfig[guildId].moderationMessages = {};
   if (!serverConfig[guildId].teamList) serverConfig[guildId].teamList = { roles: {} };
   if (!serverConfig[guildId].teamList.roles) serverConfig[guildId].teamList.roles = {};
+  if (!serverConfig[guildId].teamList.appearance) serverConfig[guildId].teamList.appearance = {};
   // Alte Einzelrollen automatisch in Arrays migrieren.
   for (const [position, value] of Object.entries(serverConfig[guildId].teamList.roles)) {
     if (typeof value === "string") serverConfig[guildId].teamList.roles[position] = value ? [value] : [];
@@ -321,9 +322,14 @@ async function buildTeamListEmbed(guild) {
     }
     lines.push("");
   }
-  const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("DRP | Teamliste").setDescription(lines.join("\n").trim().slice(0, 4096) || "Noch keine Rollen zugeordnet.")
-    .setFooter({ text: "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline" }).setTimestamp();
-  if (config.imageUrl && /^https?:\/\//i.test(config.imageUrl)) embed.setImage(config.imageUrl);
+  const appearance = config.appearance || {};
+  const color = /^#?[0-9a-fA-F]{6}$/.test(appearance.color || "") ? parseInt((appearance.color || "").replace("#", ""), 16) : 0x5865F2;
+  const embed = new EmbedBuilder().setColor(color)
+    .setTitle((appearance.title || "DRP | Teamliste").slice(0, 256))
+    .setDescription(((appearance.description ? appearance.description + "\n\n" : "") + lines.join("\n").trim()).slice(0, 4096))
+    .setFooter({ text: (appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline").slice(0, 2048) }).setTimestamp();
+  const imageUrl = appearance.imageUrl || config.imageUrl;
+  if (imageUrl && /^https?:\/\//i.test(imageUrl)) embed.setImage(imageUrl);
   return embed;
 }
 
@@ -874,6 +880,30 @@ Der Code ist 5 Minuten gültig.` });
       return;
     }
 
+    if (interaction.isModalSubmit() && interaction.customId === "teamlist:appearance_modal") {
+      if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
+      const title = interaction.fields.getTextInputValue("title").trim();
+      const description = interaction.fields.getTextInputValue("description").trim();
+      const color = interaction.fields.getTextInputValue("color").trim();
+      const footer = interaction.fields.getTextInputValue("footer").trim();
+      const imageUrl = interaction.fields.getTextInputValue("image_url").trim();
+      if (color && !/^#?[0-9a-fA-F]{6}$/.test(color)) return respondToInteraction(interaction, { content: "Ungültige Farbe. Bitte gib einen HEX-Farbcode wie #5865F2 ein.", flags: MessageFlags.Ephemeral });
+      if (imageUrl && !/^https?:\/\//i.test(imageUrl)) return respondToInteraction(interaction, { content: "Der Bild-/GIF-Link muss mit http:// oder https:// beginnen.", flags: MessageFlags.Ephemeral });
+      const config = getGuildConfig(interaction.guildId).teamList;
+      config.appearance = {
+        title: title || "DRP | Teamliste",
+        description,
+        color: color || "#5865F2",
+        footer: footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline",
+        imageUrl: imageUrl || null
+      };
+      config.imageUrl = imageUrl || null;
+      saveConfig();
+      await logSetupChange(interaction.guild, interaction.user, "Teamliste: Aussehen", "Titel, Beschreibung, Farbe, Fußzeile und Bild/GIF aktualisiert");
+      await refreshTeamList(interaction.guild);
+      return respondToInteraction(interaction, { content: "Aussehen gespeichert. Die veröffentlichte Teamliste wurde aktualisiert, falls sie bereits veröffentlicht ist.", flags: MessageFlags.Ephemeral });
+    }
+
     if (interaction.isModalSubmit() && interaction.customId === "teamlist:image_modal") {
       if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
       const value = interaction.fields.getTextInputValue("image_url").trim();
@@ -951,6 +981,31 @@ Der Code ist 5 Minuten gültig.` });
         return interaction.update({ embeds: panel.embeds, components: panel.components });
       }
       if (interaction.customId === "setup:teamlist:configure") return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
+      if (interaction.customId === "setup:teamlist:commonrole") {
+        const config = getGuildConfig(interaction.guildId).teamList;
+        const selected = config.commonRoleId ? interaction.guild.roles.cache.get(config.commonRoleId) : null;
+        const menu = new RoleSelectMenuBuilder().setCustomId("teamlist:common_role").setPlaceholder("Allgemeine Teamrolle auswählen").setMinValues(0).setMaxValues(1);
+        if (selected) menu.setDefaultRoles(selected.id);
+        const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Allgemeine Teamrolle")
+          .setDescription("Wähle die Rolle aus, deren Mitglieder oben als Gesamtzahl angezeigt werden. Leere Auswahl entfernt die Rolle.");
+        return interaction.update({ embeds: [embed], components: [
+          new ActionRowBuilder().addComponents(menu),
+          new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("setup:menu:teamlist").setLabel("Zurück zu Teamlisten-Einstellungen").setStyle(ButtonStyle.Secondary))
+        ] });
+      }
+      if (interaction.customId === "setup:teamlist:appearance") {
+        const appearance = getGuildConfig(interaction.guildId).teamList.appearance || {};
+        const modal = new ModalBuilder().setCustomId("teamlist:appearance_modal").setTitle("Teamliste gestalten");
+        const fields = [
+          new TextInputBuilder().setCustomId("title").setLabel("Titel").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(256).setValue((appearance.title || "DRP | Teamliste").slice(0, 256)),
+          new TextInputBuilder().setCustomId("description").setLabel("Text über der Teamliste").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1000).setValue((appearance.description || "").slice(0, 1000)),
+          new TextInputBuilder().setCustomId("color").setLabel("Farbe als HEX, z. B. #5865F2").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(7).setValue((appearance.color || "#5865F2").slice(0, 7)),
+          new TextInputBuilder().setCustomId("footer").setLabel("Fußzeile").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(200).setValue((appearance.footer || "🟢 Online • 🟡 Abwesend • 🔴 Nicht stören • ⚫ Offline").slice(0, 200)),
+          new TextInputBuilder().setCustomId("image_url").setLabel("Bild/GIF-Link (leer = entfernen)").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(1000).setValue((appearance.imageUrl || getGuildConfig(interaction.guildId).teamList.imageUrl || "").slice(0, 1000))
+        ];
+        for (const field of fields) modal.addComponents(new ActionRowBuilder().addComponents(field));
+        return interaction.showModal(modal);
+      }
       if (interaction.customId === "setup:teamlist:publish") {
         const channel = interaction.channel;
         if (!channel?.isTextBased() || !channel.isSendable()) {
@@ -1076,9 +1131,13 @@ Der Code ist 5 Minuten gültig.` });
         if (section === "teamlist") {
           const teamListConfig = getGuildConfig(interaction.guildId).teamList;
           const count = TEAM_LIST_POSITIONS.filter(position => (teamListConfig.roles[position] || []).length > 0).length;
-          return interaction.update(setupSubmenu("Teamliste konfigurieren", `Zugeordnete Positionen: **${count}/${TEAM_LIST_POSITIONS.length}**. Du kannst mehrere Rollen pro Position, eine allgemeine Teamrolle und ein Bild/GIF festlegen.`, [
+          const appearance = teamListConfig.appearance || {};
+          const commonRole = teamListConfig.commonRoleId ? interaction.guild.roles.cache.get(teamListConfig.commonRoleId) : null;
+          return interaction.update(setupSubmenu("Teamliste – Einstellungen", `**Rollen:** ${count}/${TEAM_LIST_POSITIONS.length} Positionen eingerichtet\n**Allgemeine Teamrolle:** ${commonRole || "Nicht ausgewählt"}\n**Titel:** ${appearance.title || "DRP | Teamliste"}\n**Farbe:** ${appearance.color || "#5865F2"}\n**Bild/GIF:** ${(appearance.imageUrl || teamListConfig.imageUrl) ? "Eingerichtet" : "Nicht eingerichtet"}\n\nHier kannst du die komplette Teamliste gestalten, Rollen zuweisen und sie veröffentlichen.`, [
             make("setup:teamlist:configure", "Teamrollen zuordnen", ButtonStyle.Success),
-            make("setup:teamlist:publish", "Teamliste hier veröffentlichen", ButtonStyle.Primary)
+            make("setup:teamlist:commonrole", "Allgemeine Teamrolle", ButtonStyle.Secondary),
+            make("setup:teamlist:appearance", "Aussehen bearbeiten", ButtonStyle.Primary),
+            make("setup:teamlist:publish", "Teamliste veröffentlichen", ButtonStyle.Success)
           ]));
         }
         if (section === "server") {
@@ -1609,7 +1668,7 @@ Der Code ist 5 Minuten gültig.` });
       config.commonRoleId = interaction.values[0] || null;
       saveConfig();
       await logSetupChange(interaction.guild, interaction.user, "Teamliste: allgemeine Teamrolle", config.commonRoleId ? `<@&${config.commonRoleId}>` : "Entfernt");
-      return interaction.update(teamListRolePicker(interaction.guild, TEAM_LIST_POSITIONS[0]));
+      return interaction.update(setupSubmenu("Teamliste – Einstellungen", "Die allgemeine Teamrolle wurde gespeichert.", [new ButtonBuilder().setCustomId("setup:teamlist:configure").setLabel("Teamrollen zuordnen").setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId("setup:teamlist:commonrole").setLabel("Allgemeine Teamrolle").setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId("setup:teamlist:appearance").setLabel("Aussehen bearbeiten").setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId("setup:teamlist:publish").setLabel("Teamliste veröffentlichen").setStyle(ButtonStyle.Success)]));
     }
     if (interaction.isButton() && interaction.customId === "teamlist:image") {
       if (!interaction.guild || !isServerAdmin(interaction)) return respondToInteraction(interaction, { content: "Nur Server-Administratoren dürfen das ändern.", flags: MessageFlags.Ephemeral });
