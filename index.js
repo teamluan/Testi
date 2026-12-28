@@ -739,7 +739,14 @@ client.on(Events.GuildBanAdd, async ban => {
 });
 
 async function respondToInteraction(interaction, payload) {
-  if (interaction.deferred) return interaction.editReply(payload);
+  if (interaction.deferred) {
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const editablePayload = { ...payload };
+      delete editablePayload.flags;
+      return interaction.editReply(editablePayload);
+    }
+    return interaction.editReply(payload);
+  }
   if (interaction.replied) return interaction.followUp(payload);
   return interaction.reply(payload);
 }
