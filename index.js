@@ -741,7 +741,7 @@ client.on(Events.GuildBanAdd, async ban => {
 async function respondToInteraction(interaction, payload) {
   if (interaction.deferred) return interaction.editReply(payload);
   if (interaction.replied) return interaction.followUp(payload);
-  return respondToInteraction(interaction, payload);
+  return interaction.reply(payload);
 }
 
 client.on(Events.InteractionCreate, async interaction => {
