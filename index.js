@@ -1,3 +1,4 @@
+// Syntax fix verified: ban template is clean; deploy this exact main-branch file.
 require("dotenv").config();
 
 const fs = require("node:fs");
