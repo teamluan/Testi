@@ -36,14 +36,15 @@ if (!token || !token.trim()) {
   process.exit(1);
 }
 
-const clientIntents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers];
-// Presence Intent ist optional: Ist er im Developer Portal nicht freigeschaltet,
-// darf er den gesamten Bot-Start und damit alle Slash-Commands nicht blockieren.
-if (process.env.ENABLE_PRESENCE_INTENT === "true") {
-  clientIntents.push(GatewayIntentBits.GuildPresences);
-}
+// Die Teamliste verwendet Discord-Präsenzen für Online-/Abwesend-/Offline-Status.
+// Presence Intent muss zusätzlich im Discord Developer Portal aktiviert sein.
+const clientIntents = [
+  GatewayIntentBits.Guilds,
+  GatewayIntentBits.GuildMembers,
+  GatewayIntentBits.GuildPresences
+];
 const client = new Client({ intents: clientIntents });
-const PRESENCE_INTENT_ENABLED = process.env.ENABLE_PRESENCE_INTENT === "true";
+const PRESENCE_INTENT_ENABLED = true;
 const CONFIG_PATH = path.join(__dirname, "server-config.json");
 
 // Pro Server gespeicherte Einstellungen. Die Datei wird automatisch angelegt.
