@@ -1704,7 +1704,7 @@ Der Code ist 5 Minuten gültig.` });
       const draftKey = `${interaction.guildId}:${interaction.user.id}`;
       const draft = new Set(teamListRoleDrafts.get(draftKey) || []);
       const allRoles = [...interaction.guild.roles.cache.values()].filter(role => role.id !== interaction.guildId).sort((a, b) => b.position - a.position || a.name.localeCompare(b.name, "de"));
-      const page = Number(interaction.message.embeds[0]?.description?.match(/Seite (\\d+)\\//)?.[1] || 1) - 1;
+      const page = Number(interaction.message.embeds[0]?.description?.match(/Seite (\d+)\//)?.[1] || 1) - 1;
       const pageRoleIds = allRoles.slice(page * 25, (page + 1) * 25).map(role => role.id);
       for (const id of pageRoleIds) draft.delete(id);
       for (const id of interaction.values) draft.add(id);
