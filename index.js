@@ -233,6 +233,16 @@ async function checkExpiredBans() {
         saveConfig();
         await sendLog(guild, logEmbed("Zeitlich begrenzter Bann abgelaufen", `**Mitglied-ID:** ${userId}\n**Dauer:** ${record.durationLabel || "Zeitlich begrenzt"}\nDer Bann wurde automatisch aufgehoben.`, 0x2ECC71), "moderation");
       } catch (error) {
+        // Discord-Fehler 10026 bedeutet: Für diese ID existiert kein Bann mehr.
+        // Den abgelaufenen Eintrag entfernen, damit nicht alle 30 Sekunden
+        // erneut ein fehlgeschlagener Entbannungsversuch protokolliert wird.
+        if (Number(error.code) === 10026 || /unknown ban/i.test(String(error.message || ""))) {
+          delete pending[userId];
+          config.temporaryBans = pending;
+          saveConfig();
+          console.log(`Automatische Entbannung für ${userId} übersprungen: Bann existiert nicht mehr.`);
+          continue;
+        }
         console.error(`Automatische Entbannung für ${userId} fehlgeschlagen:`, error.message || error);
         await sendLog(guild, logEmbed("Automatische Entbannung fehlgeschlagen", `**Mitglied-ID:** ${userId}\n**Fehler:** ${error.message || "Unbekannter Fehler"}`, 0xE74C3C), "moderation");
       }
