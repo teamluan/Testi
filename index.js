@@ -915,7 +915,7 @@ client.on(Events.InteractionCreate, async interaction => {
         let overwrites = [];
         if (group.access !== "public") {
           overwrites.push({ id: guild.id, deny: [PermissionFlagsBits.ViewChannel] });
-          const allowedNames = group.access === "members" ? memberRoleNames : group.access === "leadership" ? leadershipRoleNames : staffRoleNames;
+          const allowedNames = group.access === "members" ? [...memberRoleNames, ...staffRoleNames] : group.access === "leadership" ? leadershipRoleNames : staffRoleNames;
           for (const name of allowedNames) {
             if (roleIds[name]) overwrites.push({ id: roleIds[name], allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] });
           }
