@@ -549,11 +549,6 @@ const commands = [
     .setDMPermission(false)
     .toJSON(),
 
-  new SlashCommandBuilder()
-    .setName("parteisetup")
-    .setDescription("Erstellt die vollständige Partei-Serverstruktur mit Rollen und Kanälen")
-    .setDMPermission(false)
-    .toJSON()
 ];
 
 const rest = new REST({ version: "10" }).setToken(token);
@@ -854,96 +849,6 @@ client.on(Events.InteractionCreate, async interaction => {
     return;
   }
   try {
-    if (interaction.isChatInputCommand() && interaction.commandName === "parteisetup") {
-      if (!isServerAdmin(interaction)) {
-        return respondToInteraction(interaction, { content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Partei-Setup auszuführen.", flags: MessageFlags.Ephemeral });
-      }
-      const guild = interaction.guild;
-      if (!guild) return respondToInteraction(interaction, { content: "Dieser Befehl funktioniert nur auf einem Discord-Server.", flags: MessageFlags.Ephemeral });
-      const botMember = guild.members.me || await guild.members.fetchMe();
-      if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles) || !botMember.permissions.has(PermissionFlagsBits.ManageChannels)) {
-        return respondToInteraction(interaction, { content: "Mir fehlen die Berechtigungen **Rollen verwalten** und **Kanäle verwalten**. Bitte gib sie mir und führe /parteisetup erneut aus.", flags: MessageFlags.Ephemeral });
-      }
-      await interaction.editReply({ content: "Das Partei-Server-Setup wird erstellt. Bitte warte kurz …" });
-      const roleNames = [
-        "Gast", "Unterstützer", "Neumitglied", "Vollmitglied", "Ehrenmitglied",
-        "Stummgeschaltet", "Abstimmungsberechtigt", "Veranstaltungen", "Ankündigungen",
-        "Bot", "Supporter", "Moderator", "Administrator",
-        "Veranstaltungsplanung", "Medienteam", "Verwaltungsmitarbeiter", "Politikreferent", "Presseabteilung", "Pressesprecher",
-        "Koordinator", "Referent", "Abteilungsleiter", "Stellvertretender Kreisvorsitzender", "Kreisvorsitzender",
-        "Stellvertretender Landesvorsitzender", "Landesvorsitzender", "Vorstandsmitglied", "Bundesvorstand",
-        "Bundesgeschäftsführer", "Generalsekretär", "Stellvertretender Parteivorsitzender", "Parteivorsitzender"
-      ];
-      const roleIds = {};
-      let createdRoles = 0;
-      let existingRoles = 0;
-      // Rollen von unten nach oben anlegen, damit die Parteiführung oben in der Hierarchie steht.
-      for (const name of roleNames) {
-        let role = guild.roles.cache.find(item => item.name === name);
-        if (role) existingRoles++;
-        else {
-          role = await guild.roles.create({
-            name,
-            mentionable: false,
-            reason: "Automatisches Partei-Server-Setup"
-          });
-          createdRoles++;
-        }
-        roleIds[name] = role.id;
-      }
-      const channelGroups = [
-        { name: "INFORMATIONEN", channels: ["ankündigungen", "parteisatzung", "willkommen", "verifizierung", "parteiprogramm", "parteivorstellung", "termine"], access: "public" },
-        { name: "ÖFFENTLICHE BEREICHE", channels: ["allgemein", "nachrichten", "diskussionen", "fragen", "kontakt", "sprachkanal"], access: "public" },
-        { name: "MITGLIEDERBEREICH", channels: ["mitglieder-chat", "mitglieder-infos", "anträge", "abstimmungen", "mitgliederversammlung"], access: "members" },
-        { name: "PARTEIFÜHRUNG", channels: ["vorstand-ankündigungen", "vorstand-chat", "interne-dokumente", "sitzungsprotokolle", "beschlüsse"], access: "leadership" },
-        { name: "ABTEILUNGEN", channels: ["organisation", "kommunikation", "verwaltung", "planung", "zusammenarbeit"], access: "members" },
-        { name: "PARTEITAGE", channels: ["parteitag-infos", "tagesordnung", "parteitag-diskussion", "parteitags-abstimmungen", "parteitagsprotokolle"], access: "members" },
-        { name: "VERWALTUNG", channels: ["bewerbungen", "moderations-logs", "server-logs", "bot-logs", "leitung-intern"], access: "staff" }
-      ];
-      const memberRoleNames = ["Neumitglied", "Vollmitglied", "Ehrenmitglied", "Unterstützer", "Parteivorsitzender", "Stellvertretender Parteivorsitzender", "Generalsekretär", "Bundesgeschäftsführer", "Bundesvorstand", "Vorstandsmitglied", "Landesvorsitzender", "Stellvertretender Landesvorsitzender", "Kreisvorsitzender", "Stellvertretender Kreisvorsitzender", "Abteilungsleiter", "Referent", "Koordinator", "Pressesprecher", "Presseabteilung", "Politikreferent", "Verwaltungsmitarbeiter", "Medienteam", "Veranstaltungsplanung"];
-      const leadershipRoleNames = ["Parteivorsitzender", "Stellvertretender Parteivorsitzender", "Generalsekretär", "Bundesgeschäftsführer", "Bundesvorstand", "Vorstandsmitglied"];
-      const staffRoleNames = ["Administrator", "Moderator"];
-      let createdCategories = 0;
-      let createdChannels = 0;
-      let existingChannels = 0;
-      for (const group of channelGroups) {
-        let category = guild.channels.cache.find(channel => channel.type === ChannelType.GuildCategory && channel.name === group.name);
-        if (!category) {
-          category = await guild.channels.create({ name: group.name, type: ChannelType.GuildCategory, reason: "Automatisches Partei-Server-Setup" });
-          createdCategories++;
-        }
-        let overwrites = [];
-        if (group.access !== "public") {
-          overwrites.push({ id: guild.id, deny: [PermissionFlagsBits.ViewChannel] });
-          const allowedNames = group.access === "members" ? [...memberRoleNames, ...staffRoleNames] : group.access === "leadership" ? leadershipRoleNames : staffRoleNames;
-          for (const name of allowedNames) {
-            if (roleIds[name]) overwrites.push({ id: roleIds[name], allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] });
-          }
-          if (group.access === "leadership") {
-            for (const name of staffRoleNames) {
-              if (roleIds[name]) overwrites.push({ id: roleIds[name], allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory] });
-            }
-          }
-        }
-        for (const channelName of group.channels) {
-          const type = channelName === "sprachkanal" ? ChannelType.GuildVoice : ChannelType.GuildText;
-          const existing = guild.channels.cache.find(channel => channel.parentId === category.id && channel.name === channelName && channel.type === type);
-          if (existing) { existingChannels++; continue; }
-          await guild.channels.create({
-            name: channelName,
-            type,
-            parent: category.id,
-            permissionOverwrites: overwrites,
-            reason: "Automatisches Partei-Server-Setup"
-          });
-          createdChannels++;
-        }
-      }
-      return interaction.editReply({
-        content: "**Partei-Server-Setup abgeschlossen.**\n\n**Rollen:** " + createdRoles + " erstellt, " + existingRoles + " bereits vorhanden.\n**Kategorien:** " + createdCategories + " erstellt.\n**Kanäle:** " + createdChannels + " erstellt, " + existingChannels + " bereits vorhanden.\n\nDie vorhandenen Rollen und Kanäle wurden nicht gelöscht oder überschrieben. Die Rolle **Administrator** erhält absichtlich nicht automatisch Administratorrechte. Weise diese Rechte nur vertrauenswürdigen Personen manuell zu.\n\nFalls Discord die Erstellung abbricht, prüfe die Bot-Rechte und die Rollenposition des Bots und führe den Befehl erneut aus."
-      });
-    }
-
     if (interaction.isChatInputCommand() && interaction.commandName === "setup") {
       if (!isServerAdmin(interaction)) {
         return respondToInteraction(interaction, { content: "Du benötigst die Berechtigung „Server verwalten“ oder „Administrator“, um das Bot-Setup zu öffnen.", flags: MessageFlags.Ephemeral });
